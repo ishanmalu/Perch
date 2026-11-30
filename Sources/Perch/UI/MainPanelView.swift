@@ -10,6 +10,7 @@ struct MainPanelView: View {
     @ObservedObject var presets = DisplayPresets.shared
     @ObservedObject var workspaces = Workspaces.shared
     @ObservedObject var xdr = XDRBoost.shared
+    @ObservedObject var keyboard = KeyboardBacklight.shared
     @ObservedObject var focus = FocusTimer.shared
     @ObservedObject var calendar = CalendarPeek.shared
     @ObservedObject var recorder = ScreenRecorder.shared
@@ -350,6 +351,32 @@ struct MainPanelView: View {
                                 .frame(width: 26, alignment: .trailing)
                         }
                         .help(display.isBuiltin ? display.name : "\(display.name) — software dimming")
+                    }
+
+                    if keyboard.isSupported {
+                        HStack(spacing: 7) {
+                            Image(systemName: "light.max")
+                                .font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 13)
+                            if flattened {
+                                StaticSlider(value: keyboard.level)
+                            } else {
+                                Slider(value: Binding(
+                                    get: { keyboard.level },
+                                    set: { keyboard.setLevel($0) }
+                                ), in: 0...1)
+                                .controlSize(.mini)
+                                .accessibilityLabel("Keyboard brightness")
+                                .accessibilityValue("\(Int(keyboard.level * 100)) percent")
+                            }
+                            Text("\(Int(keyboard.level * 100))")
+                                .font(Theme.Font.numeric)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .frame(width: 26, alignment: .trailing)
+                        }
+                        .help("Keyboard backlight")
+                        .onAppear { keyboard.refresh() }
                     }
 
                     Divider().opacity(0.4)

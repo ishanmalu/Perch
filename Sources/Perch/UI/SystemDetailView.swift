@@ -40,6 +40,7 @@ struct SystemDetailView: View {
     @ObservedObject var processes = ProcessMonitor.shared
     @Binding var metric: SystemMetric
     @ObservedObject private var audio = AudioControl.shared
+    @ObservedObject private var temps = Temperatures.shared
     @State private var wifi: WiFiLink?
     @State private var query = ""
     @State private var pendingKill: ProcessGroup?
@@ -187,6 +188,9 @@ struct SystemDetailView: View {
     private var detail: some View {
         switch metric {
         case .cpu:
+            if temps.reading(.cpu) != nil {
+                Card(padding: 9) { temperatureRow(.cpu) }
+            }
             cores
             processList(byMemory: false)
         case .gpu:
@@ -365,7 +369,22 @@ struct SystemDetailView: View {
                             value: monitor.snapshot.thermalPressure,
                             tint: monitor.snapshot.thermalPressure == "Nominal" ? .green : .orange)
                 }
+                temperatureRow(.gpu)
             }
+        }
+    }
+
+    /// One component's temperature, shown in that component's own tab.
+    @ViewBuilder
+    private func temperatureRow(_ c: Temperatures.Component) -> some View {
+        if let r = temps.reading(c) {
+            InfoRow(symbol: "thermometer.medium",
+                    title: c == .memory ? "Memory supply temp" : "Temperature",
+                    value: "\(Int(r.average.rounded()))°  ·  peak \(Int(r.hottest.rounded()))°",
+                    tint: r.hottest >= 95 ? .red : r.hottest >= 80 ? .orange : .green)
+                .help(c == .memory
+                      ? "RAM sits inside the chip package on Apple Silicon and has no sensor of its own; this is its power supply."
+                      : "Average across this component's sensors, with the hottest one.")
         }
     }
 
@@ -381,6 +400,7 @@ struct SystemDetailView: View {
                         tint: s.swapUsed > 2_000_000_000 ? .orange : .secondary)
                 InfoRow(symbol: "square.stack.3d.up", title: "Total",
                         value: SystemMonitor.bytes(s.memTotal), tint: .green)
+                temperatureRow(.memory)
             }
         }
     }
@@ -398,6 +418,7 @@ struct SystemDetailView: View {
                         value: SystemMonitor.bytes(s.diskTotal - s.diskFree), tint: .orange)
                 InfoRow(symbol: "externaldrive", title: "Capacity",
                         value: SystemMonitor.bytes(s.diskTotal), tint: .secondary)
+                temperatureRow(.ssd)
             }
         }
     }
