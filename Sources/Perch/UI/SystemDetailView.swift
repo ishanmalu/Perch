@@ -40,6 +40,7 @@ struct SystemDetailView: View {
     @ObservedObject var processes = ProcessMonitor.shared
     @Binding var metric: SystemMetric
     @ObservedObject private var audio = AudioControl.shared
+    @ObservedObject private var temps = Temperatures.shared
     @State private var wifi: WiFiLink?
     @State private var query = ""
     @State private var pendingKill: ProcessGroup?
@@ -188,9 +189,11 @@ struct SystemDetailView: View {
         switch metric {
         case .cpu:
             cores
+            temperatures
             processList(byMemory: false)
         case .gpu:
             gpuDetail
+            temperatures
         case .memory:
             memoryDetail
             processList(byMemory: true)
@@ -365,6 +368,27 @@ struct SystemDetailView: View {
                             value: monitor.snapshot.thermalPressure,
                             tint: monitor.snapshot.thermalPressure == "Nominal" ? .green : .orange)
                 }
+            }
+        }
+    }
+
+    /// Whole-machine temperatures, average with the hottest sensor beside it.
+    @ViewBuilder
+    private var temperatures: some View {
+        if !temps.readings.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                SectionHeader("Temperatures")
+                Card(padding: 9) {
+                    VStack(spacing: 6) {
+                        ForEach(temps.readings) { r in
+                            InfoRow(symbol: r.component.symbol, title: r.component.rawValue,
+                                    value: "\(Int(r.average.rounded()))°  ·  peak \(Int(r.hottest.rounded()))°",
+                                    tint: r.hottest >= 95 ? .red : r.hottest >= 80 ? .orange : .green)
+                        }
+                    }
+                }
+                .help("Average across each component's sensors, with the hottest one. "
+                    + "Memory is inside the chip package on Apple Silicon, so it has no separate reading.")
             }
         }
     }

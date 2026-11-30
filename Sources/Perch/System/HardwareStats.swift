@@ -5,10 +5,8 @@ import Darwin
 /// Hardware detail behind the summary gauges: per-core CPU, GPU utilisation,
 /// disk throughput and per-interface network.
 ///
-/// Everything here is read through public interfaces and works unprivileged.
-/// Die temperature is the one thing that is not reachable — the SMC keys are
-/// private and `powermetrics` needs root — so the thermal *state* macOS
-/// publishes is used instead, which is coarse but true.
+/// Everything here works unprivileged. Component temperatures come from the
+/// SMC through `Temperatures`, sampled on the same tick.
 final class HardwareStats: ObservableObject {
     struct Core: Identifiable {
         let id: Int
@@ -68,6 +66,7 @@ final class HardwareStats: ObservableObject {
     }
 
     private func sample() {
+        Temperatures.shared.sample()
         let cores = readCores()
         let gpu = readGPU()
         let disk = readDisk()

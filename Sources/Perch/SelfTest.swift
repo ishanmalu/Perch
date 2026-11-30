@@ -153,6 +153,15 @@ enum SelfTest {
         expect(KeyboardBacklight.clamped(-0.2) == 0, "below zero clamps to off")
         expect(KeyboardBacklight.clamped(.nan) == 0, "a bad reading reads as off")
 
+        print("\nTemperatures summarise sensibly")
+        expect(Temperatures.decodeFloat([0x00, 0x00, 0x48, 0x42]) == 50, "little-endian SMC float decodes")
+        expect(Temperatures.decodeFloat([0x00, 0x00]) == nil, "short payload is rejected")
+        let t = Temperatures.summarize([.cpu: [40, 60, -4, 0, 2.2], .gpu: [.nan, 900], .ssd: [33]])
+        expect(t.first { $0.component == .cpu }.map { $0.average == 50 && $0.hottest == 60 } == true,
+               "idle and offset keys are ignored")
+        expect(!t.contains { $0.component == .gpu }, "a family with no plausible value is hidden")
+        expect(!t.contains { $0.component == .battery }, "a missing family is hidden")
+
         print("\nDisplay modes group and pick sanely")
         typealias DM = DisplayModeController
         let modeSample: [DM.Mode] = [
