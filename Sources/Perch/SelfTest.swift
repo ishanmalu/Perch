@@ -160,7 +160,7 @@ enum SelfTest {
         expect(t.first { $0.component == .cpu }.map { $0.average == 50 && $0.hottest == 60 } == true,
                "idle and offset keys are ignored")
         expect(!t.contains { $0.component == .gpu }, "a family with no plausible value is hidden")
-        expect(!t.contains { $0.component == .battery }, "a missing family is hidden")
+        expect(!t.contains { $0.component == .memory }, "a missing family is hidden")
 
         print("\nDisplay modes group and pick sanely")
         typealias DM = DisplayModeController

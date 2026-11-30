@@ -5,24 +5,23 @@ import Foundation
 /// Apple Silicon publishes dozens of sensors per component under families of
 /// four-character keys, and the exact keys differ by chip. So rather than a
 /// per-model table, keys are grouped by prefix once at startup and each group
-/// is reported as its average and hottest reading. Memory has no family of
-/// its own: on M-series Macs it sits inside the chip package, so the CPU and
-/// GPU figures are as close as the hardware gets.
+/// is reported as its average and hottest reading.
 final class Temperatures: ObservableObject {
     static let shared = Temperatures()
 
     enum Component: String, CaseIterable, Identifiable {
-        case cpu = "CPU", gpu = "GPU", ssd = "SSD", battery = "Battery"
+        case cpu = "CPU", gpu = "GPU", memory = "Memory", ssd = "SSD"
         var id: String { rawValue }
 
         /// Key prefixes for each family. `Tp`/`Te` are the performance and
-        /// efficiency clusters, `Tg` the GPU, `TH` the NAND, `TB` the cells.
+        /// efficiency clusters, `Tg` the GPU, `TM` the memory power supply
+        /// (RAM itself is in the chip package and has no sensor), `TH` the NAND.
         var prefixes: [String] {
             switch self {
             case .cpu: return ["Tp", "Te"]
             case .gpu: return ["Tg"]
+            case .memory: return ["TM"]
             case .ssd: return ["TH"]
-            case .battery: return ["TB"]
             }
         }
 
@@ -30,8 +29,8 @@ final class Temperatures: ObservableObject {
             switch self {
             case .cpu: return "cpu"
             case .gpu: return "square.stack.3d.up"
+            case .memory: return "memorychip"
             case .ssd: return "internaldrive"
-            case .battery: return "battery.75percent"
             }
         }
     }
@@ -44,6 +43,8 @@ final class Temperatures: ObservableObject {
     }
 
     @Published private(set) var readings: [Reading] = []
+
+    func reading(_ c: Component) -> Reading? { readings.first { $0.component == c } }
 
     private let queue = DispatchQueue(label: "perch.temperatures", qos: .utility)
     private var smc: SMC?

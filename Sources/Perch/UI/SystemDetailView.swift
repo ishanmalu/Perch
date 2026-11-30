@@ -188,12 +188,13 @@ struct SystemDetailView: View {
     private var detail: some View {
         switch metric {
         case .cpu:
+            if temps.reading(.cpu) != nil {
+                Card(padding: 9) { temperatureRow(.cpu) }
+            }
             cores
-            temperatures
             processList(byMemory: false)
         case .gpu:
             gpuDetail
-            temperatures
         case .memory:
             memoryDetail
             processList(byMemory: true)
@@ -368,28 +369,22 @@ struct SystemDetailView: View {
                             value: monitor.snapshot.thermalPressure,
                             tint: monitor.snapshot.thermalPressure == "Nominal" ? .green : .orange)
                 }
+                temperatureRow(.gpu)
             }
         }
     }
 
-    /// Whole-machine temperatures, average with the hottest sensor beside it.
+    /// One component's temperature, shown in that component's own tab.
     @ViewBuilder
-    private var temperatures: some View {
-        if !temps.readings.isEmpty {
-            VStack(alignment: .leading, spacing: 5) {
-                SectionHeader("Temperatures")
-                Card(padding: 9) {
-                    VStack(spacing: 6) {
-                        ForEach(temps.readings) { r in
-                            InfoRow(symbol: r.component.symbol, title: r.component.rawValue,
-                                    value: "\(Int(r.average.rounded()))°  ·  peak \(Int(r.hottest.rounded()))°",
-                                    tint: r.hottest >= 95 ? .red : r.hottest >= 80 ? .orange : .green)
-                        }
-                    }
-                }
-                .help("Average across each component's sensors, with the hottest one. "
-                    + "Memory is inside the chip package on Apple Silicon, so it has no separate reading.")
-            }
+    private func temperatureRow(_ c: Temperatures.Component) -> some View {
+        if let r = temps.reading(c) {
+            InfoRow(symbol: "thermometer.medium",
+                    title: c == .memory ? "Memory supply temp" : "Temperature",
+                    value: "\(Int(r.average.rounded()))°  ·  peak \(Int(r.hottest.rounded()))°",
+                    tint: r.hottest >= 95 ? .red : r.hottest >= 80 ? .orange : .green)
+                .help(c == .memory
+                      ? "RAM sits inside the chip package on Apple Silicon and has no sensor of its own; this is its power supply."
+                      : "Average across this component's sensors, with the hottest one.")
         }
     }
 
@@ -405,6 +400,7 @@ struct SystemDetailView: View {
                         tint: s.swapUsed > 2_000_000_000 ? .orange : .secondary)
                 InfoRow(symbol: "square.stack.3d.up", title: "Total",
                         value: SystemMonitor.bytes(s.memTotal), tint: .green)
+                temperatureRow(.memory)
             }
         }
     }
@@ -422,6 +418,7 @@ struct SystemDetailView: View {
                         value: SystemMonitor.bytes(s.diskTotal - s.diskFree), tint: .orange)
                 InfoRow(symbol: "externaldrive", title: "Capacity",
                         value: SystemMonitor.bytes(s.diskTotal), tint: .secondary)
+                temperatureRow(.ssd)
             }
         }
     }
