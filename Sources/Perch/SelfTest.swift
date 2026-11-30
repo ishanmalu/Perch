@@ -148,6 +148,11 @@ enum SelfTest {
         expect(BrightnessController.stepped(0.0, by: -step) == step,
                "a display already at zero comes back rather than sticking")
 
+        print("\nKeyboard backlight stays in range")
+        expect(KeyboardBacklight.clamped(1.4) == 1, "above full clamps to full")
+        expect(KeyboardBacklight.clamped(-0.2) == 0, "below zero clamps to off")
+        expect(KeyboardBacklight.clamped(.nan) == 0, "a bad reading reads as off")
+
         print("\nDisplay modes group and pick sanely")
         typealias DM = DisplayModeController
         let modeSample: [DM.Mode] = [

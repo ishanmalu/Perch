@@ -365,14 +365,22 @@ struct LayoutPreview: View {
                 RoundedRectangle(cornerRadius: 3)
                     .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
                 ForEach(panes) { pane in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.accentColor.opacity(compact ? 0.75 : 0.6))
-                        .frame(width: max(2, geo.size.width * pane.w - inset * 2),
-                               height: max(2, geo.size.height * pane.h - inset * 2))
-                        .offset(x: geo.size.width * pane.x + inset, y: geo.size.height * pane.y + inset)
+                    paneShape(pane, in: geo.size, inset: inset)
                 }
             }
         }
+    }
+
+    /// Split out so newer compilers can type-check the layout math in time.
+    private func paneShape(_ pane: Pane, in size: CGSize, inset: CGFloat) -> some View {
+        let w: CGFloat = max(2, size.width * pane.w - inset * 2)
+        let h: CGFloat = max(2, size.height * pane.h - inset * 2)
+        let x: CGFloat = size.width * pane.x + inset
+        let y: CGFloat = size.height * pane.y + inset
+        return RoundedRectangle(cornerRadius: 2)
+            .fill(Color.accentColor.opacity(compact ? 0.75 : 0.6))
+            .frame(width: w, height: h)
+            .offset(x: x, y: y)
     }
 }
 
