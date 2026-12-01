@@ -60,6 +60,6 @@ else
   codesign --force --deep --options runtime --entitlements "$ENT" --sign - "$APP"
 fi
 SIGNATURE="$(codesign -dv "$APP" 2>&1)"
-case "$SIGNATURE" in *"(runtime)"*) ;; *) echo "error: hardened runtime missing" >&2; exit 1 ;; esac
+case "$SIGNATURE" in *flags=*runtime*) ;; *) echo "error: hardened runtime missing" >&2; exit 1 ;; esac
 
 echo "==> Built $APP ($VERSION)"
