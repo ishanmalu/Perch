@@ -138,10 +138,14 @@ final class Updater: ObservableObject {
     // MARK: - Downloading
 
     func downloadLatest() {
-        guard let release, let dmgURL = release.dmgURL, Self.isTrusted(dmgURL) else {
+        guard let release, let dmgURL = release.dmgURL, Self.isTrusted(dmgURL),
+              Self.isPlainVersion(release.version) else {
             openReleasePage()
             return
         }
+        // Local names never come from the download URL: a forged release
+        // could otherwise pick what gets deleted.
+        let fileName = "Perch-\(release.version).dmg"
         state = .downloading(progress: 0)
 
         Task {
@@ -167,8 +171,7 @@ final class Updater: ObservableObject {
 
                 // Staged where it can be swapped in without a second copy.
                 let staging = FileManager.default.temporaryDirectory
-                    .appendingPathComponent(dmgURL.lastPathComponent)
-                try? FileManager.default.removeItem(at: staging)
+                    .appendingPathComponent("perch-update-\(UUID().uuidString).dmg")
                 try FileManager.default.moveItem(at: tempURL, to: staging)
 
                 if UpdateInstaller.canInstallInPlace {
@@ -181,12 +184,11 @@ final class Updater: ObservableObject {
                     } catch {
                         // Anything that goes wrong leaves the working app in
                         // place, so fall back to handing over the download.
-                        try? FileManager.default.removeItem(at: staging)
-                        reveal(dmgURL: dmgURL, from: tempURL, version: release.version,
+                        reveal(fileName: fileName, from: staging, version: release.version,
                                note: error.localizedDescription)
                     }
                 } else {
-                    reveal(dmgURL: dmgURL, from: staging, version: release.version, note: nil)
+                    reveal(fileName: fileName, from: staging, version: release.version, note: nil)
                 }
             } catch {
                 state = .failed(error.localizedDescription)
@@ -198,12 +200,12 @@ final class Updater: ObservableObject {
     /// The original behaviour: put the verified image in Downloads and show
     /// it. Used when the app cannot replace itself — running from a disk image
     /// or a folder it cannot write — and whenever an install attempt fails.
-    private func reveal(dmgURL: URL, from source: URL, version: String, note: String?) {
+    private func reveal(fileName: String, from source: URL, version: String, note: String?) {
         let downloads = FileManager.default
             .urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let destination = downloads.appendingPathComponent(dmgURL.lastPathComponent)
-        try? FileManager.default.removeItem(at: destination)
+        // Never delete what is already there: pick a free name instead.
+        let destination = Self.freeName(fileName, in: downloads)
         do { try FileManager.default.moveItem(at: source, to: destination) }
         catch {
             state = .failed(error.localizedDescription)
@@ -232,6 +234,26 @@ final class Updater: ObservableObject {
         let fallback = URL(string: "https://github.com/\(repo)/releases/latest")!
         let target = release?.pageURL ?? fallback
         NSWorkspace.shared.open(Self.isTrusted(target) ? target : fallback)
+    }
+
+    /// A release tag usable in a file name: digits and dots only.
+    nonisolated static func isPlainVersion(_ v: String) -> Bool {
+        !v.isEmpty && v.count <= 20 && v.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }
+            && !v.hasPrefix(".") && !v.contains("..")
+    }
+
+    /// `name`, or `name (2)`, `name (3)`… — the first that does not exist yet.
+    nonisolated static func freeName(_ name: String, in dir: URL) -> URL {
+        let base = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        var candidate = dir.appendingPathComponent(name)
+        var n = 2
+        while FileManager.default.fileExists(atPath: candidate.path) || (try? candidate.checkResourceIsReachable()) == true
+                || (try? FileManager.default.destinationOfSymbolicLink(atPath: candidate.path)) != nil {
+            candidate = dir.appendingPathComponent("\(base) (\(n)).\(ext)")
+            n += 1
+        }
+        return candidate
     }
 
     // MARK: - Version comparison

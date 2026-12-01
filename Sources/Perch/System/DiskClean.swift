@@ -58,6 +58,16 @@ enum PathGuard {
         // becomes cwd-relative and could land inside an allowed root.
         guard expanded.hasPrefix("/") else { return "Path must be absolute." }
         let normalized = URL(fileURLWithPath: expanded).standardizedFileURL.path
+        if let why = lexicalRejection(normalized) { return why }
+        // The string check alone can be walked around with a symlink: a
+        // planted link at the target would send the clean somewhere else.
+        if isSymlink(normalized) { return "\(normalized) is a symbolic link, so it was not cleaned." }
+        let resolved = URL(fileURLWithPath: normalized).resolvingSymlinksInPath().path
+        if resolved != normalized, let why = lexicalRejection(resolved) { return why }
+        return nil
+    }
+
+    private static func lexicalRejection(_ normalized: String) -> String? {
         if forbidden.contains(normalized) { return "\(normalized) is too broad to clean safely." }
         // A target has to sit somewhere under the home folder or a temp area.
         let allowedRoots = [NSHomeDirectory(), "/tmp", "/private/tmp", NSTemporaryDirectory()]
@@ -66,6 +76,11 @@ enum PathGuard {
             return "Only folders inside your home directory or a temp directory can be cleaned."
         }
         return nil
+    }
+
+    static func isSymlink(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK
     }
 
     static func isSafe(_ path: String) -> Bool { rejectionReason(for: path) == nil }
@@ -129,6 +144,12 @@ final class DiskCleaner: ObservableObject {
                     continue
                 }
                 for url in self.entries(for: t) {
+                    // Checked again right before each move, in case the
+                    // target was swapped for a link after the scan.
+                    guard !PathGuard.isSymlink(t.expandedPath), PathGuard.isSafe(t.path) else {
+                        failures.append("\(t.name) — changed while cleaning, stopped")
+                        break
+                    }
                     let s = self.size(of: url)
                     do {
                         try self.fm.trashItem(at: url, resultingItemURL: nil)

@@ -28,6 +28,7 @@ echo "==> Signing with a hardened runtime"
 # Notarization requires the hardened runtime and a secure timestamp; an ad-hoc
 # signature satisfies neither.
 codesign --force --deep --options runtime --timestamp \
+         --entitlements Resources/Perch.entitlements \
          --sign "$SIGNING_IDENTITY" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 

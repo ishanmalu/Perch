@@ -69,15 +69,19 @@ final class CalendarPeek: ObservableObject {
 
     /// Pure, self-tested: the first video-call link in any of the fields.
     static func joinLink(in fields: [String?]) -> URL? {
+        // Matched on the URL's host, exactly or as a dot-suffix: a substring
+        // test would accept https://evil.example/zoom.us.
         let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com",
-                     "webex.com", "whereby.com", "around.co", "facetime.apple.com", "slack.com/huddle"]
+                     "webex.com", "whereby.com", "around.co", "facetime.apple.com"]
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
         for field in fields.compactMap({ $0 }) {
             let range = NSRange(field.startIndex..., in: field)
             for match in detector.matches(in: field, range: range) {
-                guard let url = match.url, url.scheme?.hasPrefix("http") == true else { continue }
-                let s = url.absoluteString.lowercased()
-                if hosts.contains(where: { s.contains($0) }) { return url }
+                guard let url = match.url, url.scheme?.lowercased() == "https" else { continue }
+                guard let host = url.host?.lowercased() else { continue }
+                let onHost = { (h: String) in host == h || host.hasSuffix("." + h) }
+                if hosts.contains(where: onHost) { return url }
+                if onHost("slack.com"), url.path.lowercased().hasPrefix("/huddle") { return url }
             }
         }
         return nil

@@ -185,6 +185,18 @@ enum SelfTest {
         print("\nVersion ordering")
         expect(Updater.isNewer("1.10.0", than: "1.9.2"), "1.10.0 is newer than 1.9.2, not older")
         expect(!Updater.isNewer("1.9.2", than: "1.10.0"), "and never the other way round")
+        expect(Updater.isPlainVersion("1.10.2"), "a plain version is usable as a file name")
+        expect(!Updater.isPlainVersion("../x"), "a version with a path in it is refused")
+        expect(!Updater.isPlainVersion(".."), "dot-dot is refused")
+        expect(!Updater.isPlainVersion(""), "an empty version is refused")
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-free-\(getpid())")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            FileManager.default.createFile(atPath: dir.appendingPathComponent("Perch-1.2.dmg").path, contents: Data())
+            expect(Updater.freeName("Perch-1.2.dmg", in: dir).lastPathComponent == "Perch-1.2 (2).dmg",
+                   "an existing download is never replaced")
+        }
 
         print("\nDisplay presets and arrangement")
         let kA = DisplayKey(vendor: 1, model: 2, serial: 3), kB = DisplayKey(vendor: 4, model: 5, serial: 6)
@@ -263,6 +275,10 @@ enum SelfTest {
         expect(CalendarPeek.joinLink(in: [nil, "Room 4", "Join: https://zoom.us/j/123?pwd=x"])?.host == "zoom.us",
                "finds a Zoom link in the notes")
         expect(CalendarPeek.joinLink(in: ["https://example.com/agenda"]) == nil, "ignores ordinary links")
+        expect(CalendarPeek.joinLink(in: ["https://evil.example/zoom.us/j/1"]) == nil, "host in the path doesn't count")
+        expect(CalendarPeek.joinLink(in: ["https://zoom.us.evil.example/j/1"]) == nil, "host as a prefix doesn't count")
+        expect(CalendarPeek.joinLink(in: ["https://acme.zoom.us/j/1"]) != nil, "a vendor subdomain counts")
+        expect(CalendarPeek.joinLink(in: ["http://zoom.us/j/1"]) == nil, "plain http is refused")
 
         print("\nBattery charge limit")
         typealias CC = ChargeControl
@@ -272,6 +288,45 @@ enum SelfTest {
         expect(CC.shouldCharge(percent: 99, limit: 100, currentlyAllowed: false) == true, "100 means no limit")
         expect(SMC.fourCC("CHTE") == 0x43485445, "SMC key encoding")
 
+        print("\nCharge-limit config is read safely")
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-selftest-\(getpid())")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let good = dir.appendingPathComponent("limit").path
+            try? "70".write(toFile: good, atomically: true, encoding: .utf8)
+            expect(CC.readSmallFile(good, owner: getuid()) == "70", "reads a small file we own")
+            expect(CC.readSmallFile(good, owner: getuid() &+ 1) == nil, "refuses a file another account owns")
+            let link = dir.appendingPathComponent("link").path
+            symlink(good, link)
+            expect(CC.readSmallFile(link, owner: getuid()) == nil, "refuses a symlink")
+            let fifo = dir.appendingPathComponent("fifo").path
+            mkfifo(fifo, 0o600)
+            expect(CC.readSmallFile(fifo, owner: getuid()) == nil, "refuses a FIFO without blocking")
+            let big = dir.appendingPathComponent("big").path
+            try? String(repeating: "9", count: 100).write(toFile: big, atomically: true, encoding: .utf8)
+            expect(CC.readSmallFile(big, owner: getuid()) == nil, "refuses an oversized file")
+            let plist = CC.plist(owner: 501, config: "/Users/a&b/x")
+            expect(plist.contains("<string>--config</string><string>/Users/a&amp;b/x</string>"),
+                   "helper plist carries the escaped config path")
+            expect(plist.contains("<string>--helper-version</string><string>\(CC.helperVersion)</string>"),
+                   "helper plist records its version")
+            expect(!CC.configFile.path.hasPrefix("/Users/Shared"), "config is not in the shared folder")
+        }
+
+        print("\nDisk clean refuses symlinked targets")
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-guard-\(getpid())")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let link = dir.appendingPathComponent("junk").path
+            symlink(NSHomeDirectory() + "/Documents", link)
+            expect(!PathGuard.isSafe(link), "a target that is a symlink is refused")
+            let real = dir.appendingPathComponent("real")
+            try? FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+            expect(PathGuard.isSafe(real.path), "a real temp folder is still allowed")
+        }
+
         print("\nUninstaller only matches exact names")
         typealias U = AppUninstaller
         expect(U.isLeftover("com.acme.Notes.plist", bundleID: "com.acme.Notes", appName: "Notes"), "plist by bundle id")
@@ -280,6 +335,21 @@ enum SelfTest {
         expect(!U.isLeftover("NotesSync", bundleID: "com.acme.Notes", appName: "Notes"), "no prefix match on names")
         expect(!U.isLeftover("com.acme.NotesHelper", bundleID: "com.acme.Notes", appName: "Notes"), "no prefix match on ids")
         expect(!U.isLeftover("Go", bundleID: "com.x.go", appName: "Go"), "very short names aren't trusted")
+        expect(U.isLeftover("group.com.acme.Notes", bundleID: "com.acme.Notes", appName: "Notes"), "group. container")
+        expect(!U.isLeftover("com.acme.Notes.canary", bundleID: "com.acme.Notes", appName: "X"), "no sibling-app match")
+        expect(!U.isLeftover("com.google.Chrome", bundleID: "com", appName: "X"), "a generic id matches nothing")
+        expect(!U.isPlausibleBundleID("group.com"), "two-part ids are refused")
+        expect(U.isPlausibleBundleID("com.acme.Notes"), "a normal id is accepted")
+
+        print("\nClipboard history paths are contained")
+        expect(ClipboardStore.isValidImageName("0123456789abcdef01234567.png"), "a hash name is accepted")
+        expect(!ClipboardStore.isValidImageName("../../../../Desktop"), "a path is refused")
+        expect(!ClipboardStore.isValidImageName("../0123456789abcdef0123.png"), "a traversal name is refused")
+        let split = ClipItem(kind: .file, text: "/a/x\nUsers/v/.ssh/id_rsa", date: Date(), hash: "h",
+                             filePaths: ["/a/x\nUsers/v/.ssh/id_rsa"])
+        expect(ClipboardStore.pastePaths(split) == ["/a/x\nUsers/v/.ssh/id_rsa"], "a newline in a name stays one file")
+        let legacy = ClipItem(kind: .file, text: "/a/x\nUsers/v/.ssh/id_rsa", date: Date(), hash: "h")
+        expect(ClipboardStore.pastePaths(legacy) == ["/a/x"], "old entries drop relative pieces")
 
         print("\nSnippets")
         let snips = [Snippet(trigger: ";sig", text: "A"), Snippet(trigger: ";sig2", text: "B")]

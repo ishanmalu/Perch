@@ -50,6 +50,9 @@ if CommandLine.arguments.contains("--selftest") {
     SelfTest.run()
 }
 
+#if DEBUG
+// Debug builds only: these use Perch's privacy grants (screen, windows,
+// calendar) or replace files, so a release binary must not answer them.
 if CommandLine.arguments.contains("--probe-windows") {
     _ = NSApplication.shared
     MainActor.assumeIsolated { SelfTest.probeWindows() }
@@ -142,6 +145,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--probe-shot") {
     exit(1)
 }
 
+#endif
+
 if CommandLine.arguments.contains("--probe-audio") {
     _ = NSApplication.shared
     MainActor.assumeIsolated {
@@ -163,6 +168,9 @@ if CommandLine.arguments.contains("--probe-stats") {
 
 let app = NSApplication.shared
 
+#if DEBUG
+// Debug builds only: these use Perch's privacy grants (screen, windows,
+// calendar) or replace files, so a release binary must not answer them.
 if CommandLine.arguments.contains("--probe-network") {
     MainActor.assumeIsolated {
         if let w = WiFiStats.read() {
@@ -203,6 +211,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-ui") {
     MainActor.assumeIsolated { RenderUI.run(into: CommandLine.arguments.indices.contains(i + 1)
                  ? CommandLine.arguments[i + 1] : ".") }
 }
+
+#endif
 
 let delegate = AppDelegate()
 app.delegate = delegate
