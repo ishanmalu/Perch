@@ -10,18 +10,20 @@ final class Temperatures: ObservableObject {
     static let shared = Temperatures()
 
     enum Component: String, CaseIterable, Identifiable {
-        case cpu = "CPU", gpu = "GPU", memory = "Memory", ssd = "SSD"
+        case cpu = "CPU", gpu = "GPU", memory = "Memory", ssd = "SSD", battery = "Battery"
         var id: String { rawValue }
 
         /// Key prefixes for each family. `Tp`/`Te` are the performance and
         /// efficiency clusters, `Tg` the GPU, `TM` the memory power supply
-        /// (RAM itself is in the chip package and has no sensor), `TH` the NAND.
+        /// (RAM itself is in the chip package and has no sensor), `TH` the NAND,
+        /// `TB` the cells.
         var prefixes: [String] {
             switch self {
             case .cpu: return ["Tp", "Te"]
             case .gpu: return ["Tg"]
             case .memory: return ["TM"]
             case .ssd: return ["TH"]
+            case .battery: return ["TB"]
             }
         }
 
@@ -31,6 +33,7 @@ final class Temperatures: ObservableObject {
             case .gpu: return "square.stack.3d.up"
             case .memory: return "memorychip"
             case .ssd: return "internaldrive"
+            case .battery: return "battery.75percent"
             }
         }
     }

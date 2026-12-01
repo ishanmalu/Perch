@@ -45,15 +45,21 @@ DEVELOPER_ID="$(security find-identity -p codesigning 2>/dev/null \
   | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"' || true)"
 IDENTITY="${PERCH_SIGN_IDENTITY:-${DEVELOPER_ID:-Perch Dev}}"
 
+# Hardened runtime on every branch: without it, dyld honours
+# DYLD_INSERT_LIBRARIES and code injected into Perch would inherit its
+# Accessibility, Screen Recording and Calendar grants.
+ENT="Resources/Perch.entitlements"
 if [ -n "$DEVELOPER_ID" ] && [ "$IDENTITY" = "$DEVELOPER_ID" ]; then
   echo "==> Signing as '$IDENTITY' (hardened runtime, notarizable)"
-  codesign --force --deep --options runtime --timestamp --sign "$IDENTITY" "$APP"
+  codesign --force --deep --options runtime --entitlements "$ENT" --timestamp --sign "$IDENTITY" "$APP"
 elif security find-identity -p codesigning 2>/dev/null | grep -q "$IDENTITY"; then
-  echo "==> Signing as '$IDENTITY'"
-  codesign --force --deep --sign "$IDENTITY" "$APP"
+  echo "==> Signing as '$IDENTITY' (hardened runtime)"
+  codesign --force --deep --options runtime --entitlements "$ENT" --sign "$IDENTITY" "$APP"
 else
-  echo "==> Signing (ad-hoc; run Scripts/setup-signing-identity.sh for a stable identity)"
-  codesign --force --deep --sign - "$APP"
+  echo "==> Signing (ad-hoc, hardened runtime; run Scripts/setup-signing-identity.sh for a stable identity)"
+  codesign --force --deep --options runtime --entitlements "$ENT" --sign - "$APP"
 fi
+SIGNATURE="$(codesign -dv "$APP" 2>&1)"
+case "$SIGNATURE" in *flags=*runtime*) ;; *) echo "error: hardened runtime missing" >&2; exit 1 ;; esac
 
 echo "==> Built $APP ($VERSION)"

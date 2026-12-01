@@ -33,13 +33,38 @@ final class AppUninstaller: ObservableObject {
     /// prefix for group containers), or exactly for the app. Never a prefix
     /// match on the name: "Notes" must not catch "NotesSync".
     static func isLeftover(_ filename: String, bundleID: String, appName: String) -> Bool {
-        let f = filename.lowercased(), b = bundleID.lowercased(), n = appName.lowercased()
-        guard !b.isEmpty else { return false }
-        if f == b || f.hasPrefix(b + ".") { return true }
-        // Group containers: "TEAMID.com.vendor.app" / "group.com.vendor.app".
-        if f.hasSuffix("." + b) { return true }
-        if n.count >= 3, f == n { return true }
+        isIDMatch(filename, bundleID: bundleID) || isNameMatch(filename, appName: appName)
+    }
+
+    /// Suffixes macOS and apps add to a bundle-id-named item.
+    static let knownSuffixes = [".plist", ".savedstate", ".binarycookies", ".sfl2", ".sfl3", ".log"]
+
+    /// Named for the bundle id: exactly, with a known suffix, or as a group
+    /// container (`group.<id>` or a ten-character team id before it).
+    static func isIDMatch(_ filename: String, bundleID: String) -> Bool {
+        guard isPlausibleBundleID(bundleID) else { return false }
+        let f = filename.lowercased(), b = bundleID.lowercased()
+        if f == b || knownSuffixes.contains(where: { f == b + $0 }) { return true }
+        if f == "group." + b { return true }
+        let parts = filename.split(separator: ".", maxSplits: 1)
+        if parts.count == 2, parts[0].count == 10, parts[0].allSatisfy({ $0.isUppercase || $0.isNumber }),
+           parts[1].lowercased() == b { return true }
         return false
+    }
+
+    /// Named exactly for the app. Less certain than an id match, so these
+    /// start unticked.
+    static func isNameMatch(_ filename: String, appName: String) -> Bool {
+        appName.count >= 3 && filename.lowercased() == appName.lowercased()
+    }
+
+    /// Reverse-DNS with at least three parts, so an id like `com` or `group`
+    /// can't match half of ~/Library.
+    static func isPlausibleBundleID(_ id: String) -> Bool {
+        let parts = id.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count >= 3 && parts.allSatisfy { p in
+            !p.isEmpty && p.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        }
     }
 
     func choose() {
@@ -58,11 +83,24 @@ final class AppUninstaller: ObservableObject {
             Notifier.show("Not an app", url.lastPathComponent)
             return
         }
-        if id.hasPrefix("com.apple.") || url.path.hasPrefix("/System") {
+        if id.lowercased().hasPrefix("com.apple.") || url.path.hasPrefix("/System") {
             Notifier.show("That's part of macOS", "System apps can't be removed.")
             return
         }
-        if id == Bundle.main.bundleIdentifier {
+        guard Self.isPlausibleBundleID(id) else {
+            Notifier.show("Can't uninstall this app", "Its identifier \(id) is too generic to match its files safely.")
+            return
+        }
+        // Another installed app claiming the same id would have its data and
+        // its running copy caught up in this one's removal.
+        let others = (NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id))
+            .filter { $0.standardizedFileURL.path != url.standardizedFileURL.path }
+        if !others.isEmpty {
+            Notifier.show("Can't uninstall this app",
+                          "\(others[0].lastPathComponent) uses the same identifier, so its files can't be told apart.")
+            return
+        }
+        if id.lowercased() == Bundle.main.bundleIdentifier?.lowercased() {
             Notifier.show("That's Perch", "Quit it and drag it to the Trash instead.")
             return
         }
@@ -122,8 +160,13 @@ final class AppUninstaller: ObservableObject {
             let dir = lib.appendingPathComponent(root)
             guard let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
             else { continue }
-            for item in items where isLeftover(item.lastPathComponent, bundleID: bundleID, appName: appName) {
-                out.append(Leftover(url: item, size: size(of: item)))
+            for item in items {
+                let name = item.lastPathComponent
+                if isIDMatch(name, bundleID: bundleID) {
+                    out.append(Leftover(url: item, size: size(of: item)))
+                } else if isNameMatch(name, appName: appName) {
+                    out.append(Leftover(url: item, size: size(of: item), selected: false))
+                }
             }
         }
         return out.sorted { $0.size > $1.size }

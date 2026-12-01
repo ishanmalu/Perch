@@ -21,6 +21,7 @@ enum UpdateInstaller {
         case mountFailed
         case noAppInImage
         case signatureMismatch
+        case notNewer(String)
         case swapFailed(String)
 
         var errorDescription: String? {
@@ -33,6 +34,9 @@ enum UpdateInstaller {
                 return "The disk image did not contain Perch."
             case .signatureMismatch:
                 return "The downloaded app is not signed by the same key as this one. "
+                     + "It was discarded and nothing was changed."
+            case .notNewer(let v):
+                return "The downloaded app is version \(v), which is not newer than this one. "
                      + "It was discarded and nothing was changed."
             case .swapFailed(let why):
                 return "The update could not be put in place: \(why)"
@@ -96,7 +100,12 @@ enum UpdateInstaller {
         let staged = parent.appendingPathComponent("Perch.app.incoming-\(UUID().uuidString)")
         // ditto rather than copyItem: it preserves the signature's extended
         // attributes, which a plain copy can drop and thereby invalidate.
-        guard run("/usr/bin/ditto", [incoming.path, staged.path]) == 0 else {
+        // --noacl, then strip group/other write: permissions and ACLs are not
+        // covered by the code signature, so a re-wrapped image could otherwise
+        // install a bundle another account can modify.
+        guard run("/usr/bin/ditto", ["--noacl", incoming.path, staged.path]) == 0,
+              run("/bin/chmod", ["-RN", staged.path]) == 0,
+              run("/bin/chmod", ["-R", "go-w", staged.path]) == 0 else {
             try? fm.removeItem(at: staged)
             throw Failure.swapFailed("the new copy could not be written")
         }
@@ -108,6 +117,16 @@ enum UpdateInstaller {
         guard satisfiesOurRequirement(staged) else {
             try? fm.removeItem(at: staged)
             throw Failure.signatureMismatch
+        }
+        // The signature only proves who built it, not when: an older genuine
+        // build would pass too. The version sits in the sealed Info.plist.
+        let incomingVersion = Bundle(url: staged)?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let runningVersion = Bundle.main
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        guard Updater.isNewer(incomingVersion, than: runningVersion) else {
+            try? fm.removeItem(at: staged)
+            throw Failure.notNewer(incomingVersion)
         }
 
         // Keep the old bundle until the new one is in place.

@@ -130,7 +130,7 @@ struct BatterySettings: View {
                     if let m = b.minutesRemaining {
                         LabeledContent(b.charging ? "Until full" : "Remaining", value: BatteryInfo.duration(m))
                     }
-                    if let t = b.temperature { LabeledContent("Temperature", value: String(format: "%.1f °C", t)) }
+                    if let t = b.temperature ?? Temperatures.shared.reading(.battery)?.average { LabeledContent("Temperature", value: String(format: "%.1f °C", t)) }
                 }
                 Section {
                     LabeledContent("Maximum capacity") {
@@ -161,6 +161,12 @@ struct BatterySettings: View {
                             set: { $0 ? model.install() : model.remove() }))
                         if model.helperInstalled {
                             Stepper("Stop at \(model.limit)%", value: $model.limit, in: 50...100, step: 5)
+                        }
+                        if model.helperOutdated {
+                            Label("An older battery helper is still installed. Turn this on to replace it, "
+                                  + "or off to remove it.", systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(.orange)
+                            Button("Remove old helper") { model.remove() }
                         }
                         Text("Keeping a battery below full slows its wear — useful on a Mac that's plugged in all day. "
                            + "Turning this on installs a small helper that needs your password once. Turning it off "

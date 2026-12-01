@@ -3,7 +3,7 @@ import AppKit
 
 /// Which metric the System tab is showing in detail.
 enum SystemMetric: String, CaseIterable, Identifiable {
-    case cpu, gpu, memory, disk, network, sound
+    case cpu, gpu, memory, disk, battery, network, sound
     var id: String { rawValue }
 
     var short: String {
@@ -12,6 +12,7 @@ enum SystemMetric: String, CaseIterable, Identifiable {
         case .gpu: return "GPU"
         case .memory: return "Mem"
         case .disk: return "Disk"
+        case .battery: return "Batt"
         case .network: return "Net"
         case .sound: return "Sound"
         }
@@ -23,9 +24,15 @@ enum SystemMetric: String, CaseIterable, Identifiable {
         case .gpu: return .pink
         case .memory: return .green
         case .disk: return .orange
+        case .battery: return .mint
         case .network: return .teal
         case .sound: return .indigo
         }
+    }
+
+    /// Tabs this Mac can fill: a desktop has no battery to show.
+    static var available: [SystemMetric] {
+        allCases.filter { $0 != .battery || BatteryInfo.read() != nil }
     }
 }
 
@@ -41,6 +48,8 @@ struct SystemDetailView: View {
     @Binding var metric: SystemMetric
     @ObservedObject private var audio = AudioControl.shared
     @ObservedObject private var temps = Temperatures.shared
+    @ObservedObject private var battery = BatteryModel.shared
+    private let tabs = SystemMetric.available
     @State private var wifi: WiFiLink?
     @State private var query = ""
     @State private var pendingKill: ProcessGroup?
@@ -67,8 +76,9 @@ struct SystemDetailView: View {
         }
         // Link details change slowly, so read them when the tab opens and then
         // alongside the sampler rather than on a timer of their own.
-        .onAppear { refreshWiFi(); syncAudio() }
-        .onChange(of: metric) { _, _ in refreshWiFi(); syncAudio() }
+        .onAppear { refreshWiFi(); syncAudio(); syncBattery() }
+        .onChange(of: metric) { _, _ in refreshWiFi(); syncAudio(); syncBattery() }
+        .onDisappear { battery.watch(false) }
         .onReceive(hardware.$interfaces.dropFirst()) { _ in refreshWiFi() }
     }
 
@@ -76,6 +86,18 @@ struct SystemDetailView: View {
     /// while the tab that shows the result is on screen.
     private func syncAudio() {
         metric == .sound ? AudioControl.shared.start() : AudioControl.shared.stop()
+    }
+
+    /// The live model fills asynchronously; still renders read it directly.
+    private var batteryInfo: BatteryInfo? {
+        battery.info ?? (RenderMode.isActive ? BatteryInfo.read() : nil)
+    }
+
+    /// Battery readings follow macOS's power-source notifications, and only
+    /// while the tab that shows them is open.
+    private func syncBattery() {
+        battery.watch(metric == .battery)
+        if metric == .battery { battery.refresh() }
     }
 
     private func refreshWiFi() {
@@ -87,7 +109,7 @@ struct SystemDetailView: View {
 
     private var selector: some View {
         HStack(spacing: 3) {
-            ForEach(SystemMetric.allCases) { item in
+            ForEach(tabs) { item in
                 Button { metric = item } label: {
                     Text(item.short)
                         .font(.system(size: 10.5, weight: metric == item ? .semibold : .regular))
@@ -139,6 +161,7 @@ struct SystemDetailView: View {
         case .gpu: return hardware.gpuUsage.map { String(format: "%.0f%%", $0) } ?? "—"
         case .memory: return SystemMonitor.bytes(s.memUsed)
         case .disk: return SystemMonitor.bytes(s.diskFree)
+        case .battery: return batteryInfo.map { "\($0.percent)%" } ?? "—"
         case .network:
             let total = hardware.interfaces.reduce(0.0) { $0 + $1.rateIn + $1.rateOut }
             return SystemMonitor.rate(total)
@@ -154,6 +177,11 @@ struct SystemDetailView: View {
         case .gpu: return hardware.gpuName ?? "no reading"
         case .memory: return "of \(SystemMonitor.bytes(s.memTotal))"
         case .disk: return "free of \(SystemMonitor.bytes(s.diskTotal))"
+        case .battery:
+            guard let b = batteryInfo else { return "reading…" }
+            return b.minutesRemaining.map {
+                "\(b.stateText) · \(BatteryInfo.duration($0)) \(b.charging ? "to full" : "left")"
+            } ?? b.stateText
         case .network: return "\(hardware.interfaces.count) active"
         case .sound: return audio.currentDevice?.name ?? "no output"
         }
@@ -166,6 +194,7 @@ struct SystemDetailView: View {
             case .gpu:     return RenderMode.demoHistory(seed: 3, base: 34, swing: 22)
             case .memory:  return RenderMode.demoHistory(seed: 7, base: 61, swing: 9)
             case .disk:    return RenderMode.demoHistory(seed: 5, base: 30, swing: 24)
+            case .battery: return []
             case .network: return RenderMode.demoHistory(seed: 9, base: 38, swing: 26)
             case .sound:   return []
             }
@@ -175,6 +204,8 @@ struct SystemDetailView: View {
         case .gpu: return hardware.gpuHistory
         case .memory: return monitor.memHistory
         case .disk: return hardware.diskHistory
+        // Charge moves a point every few minutes; a trace would be a flat line.
+        case .battery: return []
         case .network: return hardware.netHistory
         // Volume is a setting rather than a measurement, so there is no trace
         // to draw; the gauge shows the level and the rows show who is using it.
@@ -200,6 +231,8 @@ struct SystemDetailView: View {
             processList(byMemory: true)
         case .disk:
             diskDetail
+        case .battery:
+            batteryDetail
         case .network:
             networkDetail
         case .sound:
@@ -419,6 +452,42 @@ struct SystemDetailView: View {
                 InfoRow(symbol: "externaldrive", title: "Capacity",
                         value: SystemMonitor.bytes(s.diskTotal), tint: .secondary)
                 temperatureRow(.ssd)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var batteryDetail: some View {
+        if let b = batteryInfo {
+            Card(padding: 9) {
+                VStack(spacing: 6) {
+                    InfoRow(symbol: "heart", title: "Health",
+                            value: "\(Int((b.health * 100).rounded()))% · \(b.condition)",
+                            tint: b.condition != "Normal" ? .red : b.health < 0.8 ? .orange : .green)
+                    InfoRow(symbol: "battery.75percent", title: "Charge",
+                            value: "\(b.percent)%",
+                            tint: b.percent <= 20 && !b.pluggedIn ? .orange : .mint)
+                    InfoRow(symbol: "arrow.triangle.2.circlepath", title: "Cycles",
+                            value: b.designCycleCount.map { "\(b.cycleCount) of \($0)" } ?? "\(b.cycleCount)",
+                            tint: .secondary)
+                    // Newer macOS drops the registry's temperature, so fall
+                    // back to the SMC's cell sensors.
+                    if let t = b.temperature ?? temps.reading(.battery)?.average {
+                        InfoRow(symbol: "thermometer.medium", title: "Temperature",
+                                value: String(format: "%.1f°", t),
+                                tint: t >= 45 ? .red : t >= 35 ? .orange : .green)
+                    }
+                    if b.designCapacity > 0 {
+                        InfoRow(symbol: "bolt", title: "Capacity",
+                                value: "\(b.maxCapacity) of \(b.designCapacity) mAh", tint: .secondary)
+                    }
+                }
+            }
+            .help("Health and condition are the figures macOS shows in System Settings → Battery.")
+        } else {
+            Card(padding: 9) {
+                Text("Reading the battery…").font(Theme.Font.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

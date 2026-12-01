@@ -14,6 +14,9 @@ struct ClipItem: Codable, Identifiable, Equatable {
     var date: Date
     var pinned: Bool = false
     var hash: String
+    /// Copied files as separate absolute paths. Older history stored them
+    /// newline-joined in `text`, which a newline in a file name could split.
+    var filePaths: [String]? = nil
 
     var preview: String {
         switch kind {
@@ -122,8 +125,9 @@ final class ClipboardStore: ObservableObject {
 
     private func read(_ pb: NSPasteboard) -> ClipItem? {
         if let urls = pb.readObjects(forClasses: [NSURL.self]) as? [URL], let first = urls.first, first.isFileURL {
-            let text = urls.map(\.path).joined(separator: "\n")
-            return ClipItem(kind: .file, text: text, date: Date(), hash: Self.digest(text))
+            let paths = urls.map(\.path)
+            let text = paths.joined(separator: "\n")
+            return ClipItem(kind: .file, text: text, date: Date(), hash: Self.digest(text), filePaths: paths)
         }
         if let s = pb.string(forType: .string), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -211,12 +215,11 @@ final class ClipboardStore: ObservableObject {
         pb.clearContents()
         switch item.kind {
         case .image:
-            if let f = item.imageFile, let img = NSImage(contentsOf: imagesDir.appendingPathComponent(f)) {
+            if let url = imageURL(item), let img = NSImage(contentsOf: url) {
                 pb.writeObjects([img])
             }
         case .file:
-            let urls = item.text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) as NSURL }
-            pb.writeObjects(urls)
+            pb.writeObjects(Self.pastePaths(item).map { URL(fileURLWithPath: $0) as NSURL })
         default:
             pb.setString(item.text, forType: .string)
         }
@@ -259,15 +262,35 @@ final class ClipboardStore: ObservableObject {
     }
 
     func image(for item: ClipItem) -> NSImage? {
-        guard let f = item.imageFile else { return nil }
-        return NSImage(contentsOf: imagesDir.appendingPathComponent(f))
+        imageURL(item).flatMap { NSImage(contentsOf: $0) }
+    }
+
+    /// Only names this store writes itself (a hash and `.png`) are used, so a
+    /// tampered history file can't point a read or a delete elsewhere.
+    static func isValidImageName(_ name: String) -> Bool {
+        let hex = name.dropLast(4)
+        return name.hasSuffix(".png") && hex.count == 24 && hex.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+    }
+
+    private func imageURL(_ item: ClipItem) -> URL? {
+        guard let f = item.imageFile, Self.isValidImageName(f) else { return nil }
+        return imagesDir.appendingPathComponent(f)
+    }
+
+    /// Files to put back on the pasteboard: absolute paths only.
+    static func pastePaths(_ item: ClipItem) -> [String] {
+        let paths = item.filePaths ?? item.text.split(separator: "\n").map(String.init)
+        return paths.filter { $0.hasPrefix("/") }
     }
 
     private func deleteImage(_ item: ClipItem) {
-        guard let f = item.imageFile else { return }
+        guard let url = imageURL(item) else { return }
         // Another entry may share the file (same hash); only remove if unreferenced.
-        guard !items.contains(where: { $0.id != item.id && $0.imageFile == f }) else { return }
-        try? FileManager.default.removeItem(at: imagesDir.appendingPathComponent(f))
+        guard !items.contains(where: { $0.id != item.id && $0.imageFile == item.imageFile }) else { return }
+        // One regular file, never a directory tree or through a link.
+        var st = stat()
+        guard lstat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return }
+        unlink(url.path)
     }
 
     private func pruneExpired() {
@@ -286,7 +309,8 @@ final class ClipboardStore: ObservableObject {
     private func load() {
         guard let data = try? Data(contentsOf: storeURL),
               let v = try? JSONDecoder().decode([ClipItem].self, from: data) else { return }
-        items = v
+        // Drop image entries whose file name this store would never write.
+        items = v.filter { $0.kind != .image || $0.imageFile.map(Self.isValidImageName) == true }
     }
 
     private func save() {
