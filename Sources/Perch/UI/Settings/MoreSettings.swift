@@ -130,7 +130,7 @@ struct BatterySettings: View {
                     if let m = b.minutesRemaining {
                         LabeledContent(b.charging ? "Until full" : "Remaining", value: BatteryInfo.duration(m))
                     }
-                    if let t = b.temperature { LabeledContent("Temperature", value: String(format: "%.1f °C", t)) }
+                    if let t = b.temperature ?? Temperatures.shared.reading(.battery)?.average { LabeledContent("Temperature", value: String(format: "%.1f °C", t)) }
                 }
                 Section {
                     LabeledContent("Maximum capacity") {
