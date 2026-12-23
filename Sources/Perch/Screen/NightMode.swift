@@ -34,6 +34,9 @@ final class NightMode: ObservableObject {
     }
 
     private var timer: Timer?
+    /// Set when the user flips it by hand while on a schedule: their choice
+    /// holds until the schedule next changes over, then the schedule resumes.
+    private var overrideUntil: Date?
 
     private init() {
         temperature = Prefs.shared.nightTemperature
@@ -43,11 +46,21 @@ final class NightMode: ObservableObject {
                 guard let self, self.isActive else { return }
                 self.applyRamp()
             }
+        // Waking a display can put its own ramp back without any screen
+        // change. Once right away, and once after it has settled.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.evaluateSchedule()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.evaluateSchedule() }
+            }
     }
 
     // MARK: - Control
 
     func start() {
+        // Called at launch and whenever the schedule is edited, so an earlier
+        // manual flip no longer applies.
+        overrideUntil = nil
         // Re-evaluate every minute so a schedule can switch itself on and off.
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -60,13 +73,21 @@ final class NightMode: ObservableObject {
 
     func toggle() {
         setActive(!isActive)
-        if Prefs.shared.nightSchedule != Schedule.manual.rawValue {
-            // A manual flip while on a schedule would be undone a minute later.
-            Prefs.shared.nightSchedule = Schedule.manual.rawValue
+        overrideUntil = nil
+        let now = Date()
+        if let (from, to) = window(for: schedule),
+           Self.isWithin(minute: Self.minuteOfDay(now), from: from, to: to) != isActive {
+            // Without this the schedule would undo the flip a minute later.
+            overrideUntil = Self.nextChange(after: now, from: from, to: to)
+        }
+        let resumes = overrideUntil.map {
+            "Schedule resumes at \(DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short))"
         }
         Notifier.show(isActive ? "Night Mode on" : "Night Mode off",
-                      isActive ? "\(Int(temperature))K" : nil, duration: 1.5)
+                      resumes ?? (isActive ? "\(Int(temperature))K" : nil), duration: resumes == nil ? 1.5 : 2.5)
     }
+
+    private var schedule: Schedule { Schedule(rawValue: Prefs.shared.nightSchedule) ?? .manual }
 
     func setActive(_ active: Bool) {
         guard active != isActive else { return }
@@ -75,30 +96,43 @@ final class NightMode: ObservableObject {
     }
 
     private func evaluateSchedule() {
-        let schedule = Schedule(rawValue: Prefs.shared.nightSchedule) ?? .manual
-        switch schedule {
-        case .manual:
-            break
-        case .sunsetToSunrise, .custom:
-            setActive(isWithinScheduledWindow(schedule))
+        let now = Date()
+        if let until = overrideUntil, now >= until { overrideUntil = nil }
+        if overrideUntil == nil, let (from, to) = window(for: schedule) {
+            setActive(Self.isWithin(minute: Self.minuteOfDay(now), from: from, to: to))
         }
+        // Games, colour profile changes and waking can all reset the ramp
+        // without telling anyone; setting it again is cheap and invisible.
+        if isActive { applyRamp() }
     }
 
     /// Both scheduled modes are a start/end minute-of-day pair; sunset mode just
     /// uses fixed civil-ish defaults rather than pulling in a solar calculation
-    /// and a location permission.
-    private func isWithinScheduledWindow(_ schedule: Schedule) -> Bool {
-        let from: Int, to: Int
-        if schedule == .custom {
-            from = Prefs.shared.nightFromMinutes
-            to = Prefs.shared.nightToMinutes
-        } else {
-            from = 20 * 60      // 20:00
-            to = 7 * 60         // 07:00
+    /// and a location permission. Nil when there is no schedule.
+    private func window(for schedule: Schedule) -> (from: Int, to: Int)? {
+        switch schedule {
+        case .manual: return nil
+        case .sunsetToSunrise: return (20 * 60, 7 * 60)      // 20:00 to 07:00
+        case .custom: return (Prefs.shared.nightFromMinutes, Prefs.shared.nightToMinutes)
         }
-        let now = Calendar.current.component(.hour, from: Date()) * 60
-            + Calendar.current.component(.minute, from: Date())
-        return from <= to ? (now >= from && now < to) : (now >= from || now < to)
+    }
+
+    private static func minuteOfDay(_ date: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+
+    /// Pure, self-tested. A window that ends before it starts runs past midnight.
+    static func isWithin(minute now: Int, from: Int, to: Int) -> Bool {
+        from <= to ? (now >= from && now < to) : (now >= from || now < to)
+    }
+
+    /// Pure, self-tested: when the schedule next switches on or off.
+    static func nextChange(after date: Date, from: Int, to: Int, calendar: Calendar = .current) -> Date? {
+        [from, to].compactMap { m in
+            calendar.nextDate(after: date, matching: DateComponents(hour: m / 60 % 24, minute: m % 60),
+                              matchingPolicy: .nextTime)
+        }.min()
     }
 
     // MARK: - Gamma

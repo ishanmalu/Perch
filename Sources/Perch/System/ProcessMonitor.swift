@@ -50,6 +50,7 @@ final class ProcessMonitor: ObservableObject {
     private var previousCPUTime: [pid_t: Double] = [:]
     private var previousSampleAt: Date?
     private var timer: Timer?
+    var isRunning: Bool { timer != nil }
     private let queue = DispatchQueue(label: "perch.processes", qos: .utility)
 
     /// Sampling walks every process twice, so it only runs while something is
@@ -57,7 +58,7 @@ final class ProcessMonitor: ObservableObject {
     func start() {
         guard timer == nil else { return }
         sample()
-        timer = Timer.scheduledTimer(withTimeInterval: EnergySaver.shared.isActive ? 6 : 2, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: SystemMonitor.panelInterval, repeats: true) { [weak self] _ in
             self?.sample()
         }
         timer?.tolerance = 0.2   // let macOS coalesce wake-ups
@@ -69,7 +70,7 @@ final class ProcessMonitor: ObservableObject {
         timer = nil
     }
 
-    /// Picks up a new interval after battery saver turns on or off.
+    /// Picks up a new interval after battery saver or "Sample every" changes.
     func restartIfRunning() {
         guard timer != nil else { return }
         stop(); start()
@@ -80,6 +81,7 @@ final class ProcessMonitor: ObservableObject {
     private func sample() {
         guard !isSampling else { return }
         isSampling = true
+        let machineCPU = SystemMonitor.shared.snapshot.cpuUsed
 
         queue.async { [weak self] in
             guard let self else { return }
@@ -104,7 +106,7 @@ final class ProcessMonitor: ObservableObject {
                 measured.append(row)
             }
 
-            let grouped = self.group(measured)
+            let grouped = self.group(measured, machineCPU: machineCPU)
             DispatchQueue.main.async {
                 self.previousCPUTime = cpuTimes
                 self.previousSampleAt = now
@@ -202,12 +204,31 @@ final class ProcessMonitor: ObservableObject {
             }
         }
         guard result == 0 else { return nil }
-        return (Double(info.ri_user_time + info.ri_system_time) / 1e9, info.ri_phys_footprint)
+        return (seconds(ticks: info.ri_user_time + info.ri_system_time,
+                        numer: timebase.numer, denom: timebase.denom), info.ri_phys_footprint)
+    }
+
+    private static let timebase: mach_timebase_info = {
+        var t = mach_timebase_info()
+        mach_timebase_info(&t)
+        return t
+    }()
+
+    /// Pure, self-tested. The kernel reports CPU time in mach ticks, which are
+    /// nanoseconds on Intel but about 41.7 ns each on Apple silicon.
+    static func seconds(ticks: UInt64, numer: UInt32, denom: UInt32) -> Double {
+        Double(ticks) * Double(numer) / Double(denom) / 1e9
+    }
+
+    /// Pure, self-tested. Rows are a percentage of one core, as in Activity
+    /// Monitor, while the machine-wide figure is a percentage of all of them.
+    static func systemCPU(machine: Double, cores: Int, accounted: Double) -> Double {
+        max(0, machine * Double(cores) - accounted)
     }
 
     // MARK: - Grouping
 
-    private func group(_ rows: [ProcessInfoRow]) -> [ProcessGroup] {
+    private func group(_ rows: [ProcessInfoRow], machineCPU: Double) -> [ProcessGroup] {
         let me = getuid()
         let byPID = Dictionary(uniqueKeysWithValues: rows.map { ($0.pid, $0) })
 
@@ -281,9 +302,9 @@ final class ProcessMonitor: ObservableObject {
 
         // Per-process usage is unreadable for other users, so the system row is
         // whatever the machine-wide figures have that our processes do not.
-        let snapshot = SystemMonitor.shared.snapshot
         let accountedCPU = buckets.values.reduce(0) { $0 + $1.cpu }
-        systemCPU = max(0, snapshot.cpuUsed - accountedCPU)
+        systemCPU = Self.systemCPU(machine: machineCPU, cores: ProcessInfo.processInfo.activeProcessorCount,
+                                   accounted: accountedCPU)
         // Deliberately left at zero. Physical footprints count shared memory
         // against every process holding it, so they sum to more than the machine
         // has -- subtracting them from the total produces a meaningless number.

@@ -64,6 +64,32 @@ enum BatteryFloor {
     }
 }
 
+/// What a trigger does on one pass, separated out for the same reason.
+enum TriggerRule {
+    enum Action: Equatable { case none, start, stop }
+    struct State: Equatable {
+        var suppressed: Bool
+        var action: Action
+    }
+
+    /// - Parameters:
+    ///   - holds: whether the trigger's condition is true right now.
+    ///   - manual: whether the running session was started by hand.
+    ///   - suppressed: the user switched the session off while the condition
+    ///     held. That sticks until the condition lets go once; otherwise the
+    ///     switch would turn itself back on within seconds.
+    static func evaluate(holds: Bool, active: Bool, manual: Bool,
+                         suppressed: Bool, floorTripped: Bool) -> State {
+        guard holds else {
+            // Only retract what the trigger itself started; a manual hold stands.
+            return State(suppressed: false, action: active && !manual ? .stop : .none)
+        }
+        // The battery floor has the last word until the battery recovers.
+        let start = !active && !suppressed && !floorTripped
+        return State(suppressed: suppressed, action: start ? .start : .none)
+    }
+}
+
 @MainActor
 final class PreventSleep: ObservableObject {
     static let shared = PreventSleep()
@@ -81,6 +107,8 @@ final class PreventSleep: ObservableObject {
     /// every two seconds and the assertion thrashing. Cleared once the battery
     /// recovers or the charger goes in, which re-arms the floor.
     private var batteryFloorTripped = false
+    /// See `TriggerRule`: a manual "off" outranks a trigger that still holds.
+    private var triggerSuppressed = false
 
     /// Seconds left, or nil when the session has no end.
     var remaining: TimeInterval? {
@@ -123,9 +151,15 @@ final class PreventSleep: ObservableObject {
         ticker?.tolerance = interval * 0.2   // let macOS coalesce wake-ups
     }
 
-    /// Called when the trigger preference changes, so the timer starts or stops
-    /// to match without waiting for a session.
-    func triggerChanged() { rescheduleTicker() }
+    /// Called when the trigger or the app it watches changes, so the timer
+    /// starts or stops to match without waiting for a session. A session the
+    /// old trigger started ends with it; the new one starts its own if it holds.
+    func triggerChanged() {
+        triggerSuppressed = false
+        if isActive && reason != .manual { stop() }
+        SystemMonitor.shared.reschedule()   // the CPU trigger needs background samples
+        rescheduleTicker()
+    }
 
     // MARK: - Starting and stopping
 
@@ -149,7 +183,12 @@ final class PreventSleep: ObservableObject {
 
     /// The panel's switch: off turns it off, on starts an open-ended session.
     func toggle() {
-        if isActive { stop() } else { start() }
+        if isActive {
+            triggerSuppressed = true
+            stop()
+        } else {
+            start()
+        }
         Notifier.show(isActive ? "Sleep prevented" : "Sleep allowed",
                       isActive ? assertionBlurb : nil, duration: 2)
     }
@@ -242,8 +281,7 @@ final class PreventSleep: ObservableObject {
             why = .power
         case .appRunning:
             let wanted = prefs.wakeTriggerApp
-            guard !wanted.isEmpty else { return }
-            holds = NSWorkspace.shared.runningApplications.contains {
+            holds = !wanted.isEmpty && NSWorkspace.shared.runningApplications.contains {
                 $0.bundleIdentifier == wanted
             }
             why = .app(wanted)
@@ -252,13 +290,13 @@ final class PreventSleep: ObservableObject {
             why = .cpu
         }
 
-        if holds && !isActive {
-            // The floor has the last word until the battery recovers.
-            guard !batteryFloorTripped else { return }
-            start(reason: why)
-        } else if !holds && isActive && reason != .manual {
-            // Only retract what the trigger itself started; a manual hold stands.
-            stop()
+        let verdict = TriggerRule.evaluate(holds: holds, active: isActive, manual: reason == .manual,
+                                           suppressed: triggerSuppressed, floorTripped: batteryFloorTripped)
+        triggerSuppressed = verdict.suppressed
+        switch verdict.action {
+        case .none: break
+        case .start: start(reason: why)
+        case .stop: stop()
         }
     }
 

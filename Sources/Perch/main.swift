@@ -51,6 +51,27 @@ if CommandLine.arguments.contains("--selftest") {
 }
 
 #if DEBUG
+// Opens the clipboard window on made-up clips and checks it by typing.
+if let i = CommandLine.arguments.firstIndex(of: "--try-settings"), CommandLine.arguments.count > i + 1 {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    AppDelegate.setupMainMenu()
+    Task { @MainActor in await SelfTest.trySettings(picture: CommandLine.arguments[i + 1]) }
+    app.run()
+}
+if CommandLine.arguments.contains("--try-panel") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in await SelfTest.tryPanel() }
+    app.run()
+}
+if CommandLine.arguments.contains("--try-clipboard") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    AppDelegate.setupMainMenu()
+    Task { @MainActor in await SelfTest.tryClipboard() }
+    app.run()
+}
 // Debug builds only: these use Perch's privacy grants (screen, windows,
 // calendar) or replace files, so a release binary must not answer them.
 if CommandLine.arguments.contains("--probe-windows") {

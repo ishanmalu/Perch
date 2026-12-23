@@ -42,6 +42,10 @@ enum RenderUI {
                        width: 300, name: "panel-\(tab.rawValue)-\(suffix)",
                        into: dir, budget: 520)
             }
+            let clips = ClipboardPanelModel(items: RenderMode.demoClips)
+            clips.move(by: 1)
+            render(AnyView(ClipboardView(model: clips, flattened: true, perform: { _ in }).frame(height: 440)),
+                   width: 680, name: "clipboard-\(suffix)", into: dir, budget: 440)
             // Each System metric, so the site can show the drill-down.
             for metric in SystemMetric.allCases {
                 render(AnyView(MainPanelView(maxHeight: screenHeight - 40,
@@ -83,10 +87,8 @@ enum RenderUI {
                 .environment(\.colorScheme, isDark ? .dark : .light)
         )
         renderer.scale = 3
-        guard let image = renderer.nsImage,
-              let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let png = rep.representation(using: .png, properties: [:]) else { return }
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
         try? png.write(to: dir.appendingPathComponent("\(name).png"))
     }
 }

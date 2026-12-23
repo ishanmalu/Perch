@@ -28,11 +28,17 @@ final class PinnedShot {
     static var count: Int { open.count }
 
     private init(image: CGImage, near rect: CGRect) {
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        // The display it was taken on, converted back to AppKit's bottom-left
+        // origin, which need not be the one with the key window.
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 0
+        let selection = NSRect(x: rect.minX, y: primaryMaxY - rect.maxY, width: rect.width, height: rect.height)
+        let screens = NSScreen.screens
+        let screen = Screenshot.largestOverlap(screens.map(\.frame), with: selection).map { screens[$0] } ?? NSScreen.main
+        let scale = screen?.backingScaleFactor ?? 2
         var size = NSSize(width: CGFloat(image.width) / scale,
                           height: CGFloat(image.height) / scale)
         // Never larger than the screen it lands on.
-        if let visible = NSScreen.main?.visibleFrame {
+        if let visible = screen?.visibleFrame {
             let fit = min(1, min(visible.width * 0.8 / size.width,
                                  visible.height * 0.8 / size.height))
             size = NSSize(width: size.width * fit, height: size.height * fit)
@@ -55,13 +61,17 @@ final class PinnedShot {
         view.onClose = { [weak self] in self?.dismiss() }
         window.contentView = view
 
-        // Sit where the capture was taken, converted back to AppKit's
-        // bottom-left origin, nudged clear of the selection itself.
-        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 0
-        let origin = NSPoint(x: rect.minX + 12,
-                             y: primaryMaxY - rect.maxY - size.height - 12)
-        window.setFrameOrigin(origin)
+        window.setFrameOrigin(Self.origin(for: size, beside: selection, in: screen?.visibleFrame))
         window.orderFrontRegardless()
+    }
+
+    /// Pure, self-tested: just below the selection, nudged clear of it, but
+    /// always fully on screen. A full-display capture has no room below it.
+    nonisolated static func origin(for size: NSSize, beside selection: NSRect, in visible: NSRect?) -> NSPoint {
+        let wanted = NSPoint(x: selection.minX + 12, y: selection.minY - size.height - 12)
+        guard let v = visible else { return wanted }
+        return NSPoint(x: max(v.minX, min(wanted.x, v.maxX - size.width)),
+                       y: max(v.minY, min(wanted.y, v.maxY - size.height)))
     }
 
     private func dismiss() {

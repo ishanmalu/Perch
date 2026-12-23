@@ -132,8 +132,11 @@ final class WindowSnapping {
     /// The window owning the element under an AX-space point.
     private static func window(at point: CGPoint) -> AXWindow? {
         let system = AXUIElementCreateSystemWide()
-        // A hung app must never stall the main thread on a click.
+        // A hung app must never stall the main thread on a click. This lowers
+        // the limit for every AX call in the process, so restore it after the
+        // hit test or tiling a merely busy app would silently fail.
         AXUIElementSetMessagingTimeout(system, 0.15)
+        defer { AX.resetGlobalTimeout() }
         var element: AXUIElement?
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &element) == .success,
               let element else { return nil }
@@ -143,6 +146,7 @@ final class WindowSnapping {
         var node: AXUIElement? = element
         for _ in 0..<12 {
             guard let n = node else { break }
+            AXUIElementSetMessagingTimeout(n, AX.appTimeout)
             if AX.string(n, kAXRoleAttribute) == kAXWindowRole {
                 return AXWindow(element: n, pid: pid)
             }

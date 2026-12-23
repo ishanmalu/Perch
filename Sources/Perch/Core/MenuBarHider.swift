@@ -11,6 +11,10 @@ import Combine
 ///
 /// No private API and no screen recording; the cost is that it can't hide
 /// items Apple pins to the far right (Control Centre, clock).
+///
+/// It does not work on macOS 27, which leaves an item too wide to fit out of
+/// the layout instead of letting it push its neighbours away. Tested on 27.3:
+/// the icons beside a 10,000-point item stay exactly where they were.
 final class MenuBarHider: ObservableObject {
     static let shared = MenuBarHider()
 
@@ -22,9 +26,11 @@ final class MenuBarHider: ObservableObject {
     private static let expandedWidth: CGFloat = 10
     private static let collapsedWidth: CGFloat = 10_000
 
+    static let isSupported = ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27
+
     var isEnabled: Bool { toggle != nil }
 
-    func sync() { Prefs.shared.menuHiderEnabled ? enable() : disable() }
+    func sync() { Prefs.shared.menuHiderEnabled && Self.isSupported ? enable() : disable() }
 
     func enable() {
         guard toggle == nil else { return }

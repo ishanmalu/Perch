@@ -65,8 +65,13 @@ final class DDC {
         // even though the same monitors are attached.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
+            // Cleared again after the wait: a screen change in between rescans
+            // too early and would make this one think it's up to date.
             self?.scannedFor = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.rescan() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                self?.scannedFor = nil
+                self?.rescan()
+            }
         }
     }
 
@@ -247,8 +252,21 @@ final class DDC {
         cache = cache.filter { map[$0.key] != nil }
         responsive = responsive.filter { map[$0] != nil }
         // Prime brightness so sliders open on the monitor's real value.
-        for id in map.keys {
-            read(.brightness, for: id) { _ in BrightnessController.shared.refresh() }
+        for id in map.keys { probe(id) }
+    }
+
+    /// A monitor that was only just connected often ignores the first read.
+    /// Without another try it would stay on software dimming until replugged.
+    private func probe(_ id: CGDirectDisplayID, retryAfter delays: [TimeInterval] = [3, 8]) {
+        let service = services[id]
+        read(.brightness, for: id) { [weak self] r in
+            if r != nil { BrightnessController.shared.refresh(); return }
+            guard let delay = delays.first else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                // A rescan since then has started its own probe.
+                guard let self, let service, let now = self.services[id], now === service else { return }
+                self.probe(id, retryAfter: Array(delays.dropFirst()))
+            }
         }
     }
 }

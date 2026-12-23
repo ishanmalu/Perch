@@ -19,11 +19,20 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
 
     @Published private(set) var isRecording = false
     @Published private(set) var startedAt: Date?
+    /// Stopped, but the file is still being written or turned into a GIF.
+    @Published private(set) var isFinishing = false
+
+    /// Quitting now would lose a recording. `stop(completion:)` calls back
+    /// once it's safe, whichever of the two it is.
+    var isBusy: Bool { isRecording || isFinishing }
 
     private var stream: SCStream?
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
     private var sessionStarted = false
+    private var isStarting = false
+    private var lastFrame: CMSampleBuffer?
+    private var whenFinished: [() -> Void] = []
     private var outputURL: URL?
     private var format: Format = .mp4
     private var frameBox: RegionFrame?
@@ -36,23 +45,61 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
 
     /// `rect` in global top-left coordinates, as the overlay reports it.
     func start(rect: CGRect, format: Format) {
-        guard !isRecording else { return }
+        guard !isRecording, !isStarting else { return }
+        guard !isFinishing else {
+            Notifier.show("Still saving the last recording", "Try again in a moment.", duration: 2)
+            return
+        }
         self.format = format
-        Task { await begin(rect) }
+        isStarting = true
+        Task { await begin(rect); isStarting = false }
     }
 
-    /// `completion` runs once the file is written — quitting waits on it, or
-    /// the MP4 is left without its index and won't play.
+    /// `completion` runs once the file is written, GIF conversion included —
+    /// quitting waits on it, or the MP4 is left without its index and won't
+    /// play. Also fine to call while an earlier stop is still finishing.
     func stop(completion: (() -> Void)? = nil) {
-        guard isRecording, let stream else { completion?(); return }
+        guard isBusy else { completion?(); return }
+        if let completion { whenFinished.append(completion) }
+        if isRecording { wrapUp() }
+    }
+
+    private func wrapUp() {
         isRecording = false
+        isFinishing = true
         frameBox?.close(); frameBox = nil
+        let stream = self.stream
+        self.stream = nil
+        endOnLastFrame()
         Task {
-            try? await stream.stopCapture()
-            self.stream = nil
+            try? await stream?.stopCapture()
             await finish()
-            completion?()
+            isFinishing = false
+            let waiting = whenFinished
+            whenFinished = []
+            waiting.forEach { $0() }
         }
+    }
+
+    /// The stream only sends a frame when something changes, so a recording
+    /// that ends on a still screen would be cut short at the last change.
+    /// Repeating that frame at the current time keeps the full length.
+    private func endOnLastFrame() {
+        defer { lastFrame = nil }
+        guard let last = lastFrame, let writer, let input, writer.status == .writing else { return }
+        var end = last.presentationTimeStamp
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        if now > end, input.isReadyForMoreMediaData,
+           let copy = try? CMSampleBuffer(copying: last, withNewTiming: [
+               CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: now, decodeTimeStamp: .invalid)]),
+           input.append(copy) {
+            end = now
+        }
+        // Frames still in the queue belong after this point; ignore them.
+        self.input = nil
+        guard writer.status == .writing else { return }
+        writer.endSession(atSourceTime: end)
+        input.markAsFinished()
     }
 
     /// Capture can end without us: the display is unplugged, the Mac sleeps,
@@ -60,12 +107,10 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
     /// red dot counting forever over a file that never gets written.
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         Task { @MainActor in
-            guard self.isRecording else { return }
-            self.isRecording = false
-            self.frameBox?.close(); self.frameBox = nil
-            self.stream = nil
+            guard self.isRecording, stream === self.stream else { return }
             Notifier.show("Recording stopped", error.localizedDescription, duration: 3)
-            await self.finish()
+            self.stream = nil   // already stopped
+            self.wrapUp()
         }
     }
 
@@ -73,16 +118,25 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             let primaryH = NSScreen.screens.first?.frame.height ?? 0
-            guard let display = content.displays.first(where: { $0.frame.intersects(rect) }) ?? content.displays.first,
+            guard let display = Screenshot.display(for: rect, in: content),
                   let screen = NSScreen.screens.first(where: { $0.displayID == display.displayID }) else { return }
             let scale = screen.backingScaleFactor
             let local = rect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
                 .intersection(CGRect(origin: .zero, size: display.frame.size))
-            guard local.width >= 8, local.height >= 8 else { return }
+            guard local.width >= 8, local.height >= 8 else {
+                Notifier.show("That region is too small to record", duration: 2)
+                return
+            }
 
-            // Don't record our own border around the region.
-            let own = content.windows.filter { $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier }
-            let filter = SCContentFilter(display: display, excludingWindows: own)
+            // Show the region being recorded, in AppKit coordinates. Both this
+            // and the message go up before the filter is made, so it can leave
+            // them out of the video.
+            frameBox = RegionFrame(rect: NSRect(x: rect.minX, y: primaryH - rect.maxY,
+                                                width: rect.width, height: rect.height))
+            Notifier.show("Recording", "Click the red dot in the menu bar to stop.", duration: 2)
+            try await Task.sleep(nanoseconds: 60_000_000)
+            let now = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let filter = SCContentFilter(display: display, excludingWindows: Screenshot.chrome(in: now))
             let cfg = SCStreamConfiguration()
             cfg.sourceRect = local
             // Even dimensions: H.264 refuses odd ones.
@@ -95,10 +149,11 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("perch-recording-\(UUID().uuidString).mp4")
             let w = try AVAssetWriter(outputURL: url, fileType: .mp4)
+            let hevc = Self.needsHEVC(width: cfg.width, height: cfg.height)
             let i = AVAssetWriterInput(mediaType: .video, outputSettings: [
-                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : .h264,
                 AVVideoWidthKey: cfg.width, AVVideoHeightKey: cfg.height,
-                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: cfg.width * cfg.height * 6],
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: cfg.width * cfg.height * (hevc ? 3 : 6)],
             ])
             i.expectsMediaDataInRealTime = true
             w.add(i)
@@ -106,17 +161,14 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
 
             let s = SCStream(filter: filter, configuration: cfg, delegate: self)
             try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
-            writer = w; input = i; outputURL = url; sessionStarted = false
+            writer = w; input = i; outputURL = url; sessionStarted = false; lastFrame = nil
             stream = s
             try await s.startCapture()
             isRecording = true
             startedAt = Date()
-            // Show the region being recorded, in AppKit coordinates.
-            frameBox = RegionFrame(rect: NSRect(x: rect.minX, y: primaryH - rect.maxY,
-                                                width: rect.width, height: rect.height))
-            Notifier.show("Recording", "Click the red dot in the menu bar to stop.", duration: 2)
         } catch {
-            writer?.cancelWriting(); writer = nil; input = nil
+            frameBox?.close(); frameBox = nil
+            writer?.cancelWriting(); writer = nil; input = nil; stream = nil; lastFrame = nil
             Notifier.needsPermission("Couldn't start recording",
                                      "Perch needs Screen Recording access in System Settings.",
                                      pane: "Privacy_ScreenCapture")
@@ -135,14 +187,28 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
                 writer.startSession(atSourceTime: sb.presentationTimeStamp)
                 sessionStarted = true
             }
-            if input.isReadyForMoreMediaData { input.append(sb) }
+            guard input.isReadyForMoreMediaData else { return }
+            if input.append(sb) {
+                lastFrame = sb
+            } else if isRecording {
+                // Full disk, or a size the encoder won't take. Say so now, not
+                // after someone has recorded for ten more minutes.
+                wrapUp()
+            }
         }
     }
 
+    /// Pure, self-tested. The H.264 encoder stops at 4096 × 2304, which a
+    /// full-screen region on a 5K or 6K display goes past.
+    nonisolated static func needsHEVC(width: Int, height: Int) -> Bool { width > 4096 || height > 2304 }
+
     private func finish() async {
-        guard let writer, let input, let url = outputURL else { return }
-        input.markAsFinished()
-        await writer.finishWriting()
+        guard let writer, let url = outputURL else { return }
+        // A writer that has already failed throws an exception if told to finish.
+        if writer.status == .writing {
+            input?.markAsFinished()
+            if sessionStarted { await writer.finishWriting() } else { writer.cancelWriting() }
+        }
         self.writer = nil; self.input = nil; startedAt = nil
         guard writer.status == .completed, sessionStarted else {
             Notifier.show("Recording failed", writer.error?.localizedDescription ?? "No frames were captured.")
@@ -156,30 +222,44 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamOutput, SCStream
         if format == .gif {
             Notifier.show("Making the GIF…", nil, duration: 2)
             let gifURL = base.appendingPathExtension("gif")
-            let ok = await Self.makeGIF(from: url, to: gifURL)
-            try? FileManager.default.removeItem(at: url)
-            if ok { reveal(gifURL) } else { Notifier.show("GIF conversion failed") }
-        } else {
-            let dest = base.appendingPathExtension("mp4")
-            do {
-                try FileManager.default.moveItem(at: url, to: dest)
-                reveal(dest)
-            } catch {
-                Notifier.show("Couldn't save the recording", error.localizedDescription)
+            if await Self.makeGIF(from: url, to: gifURL) {
+                try? FileManager.default.removeItem(at: url)
+                reveal(gifURL)
+            } else {
+                // The video is the only copy, so it's kept in place of the GIF.
+                try? FileManager.default.removeItem(at: gifURL)
+                saveVideo(url, to: base, title: "GIF conversion failed, saved the video instead")
             }
+        } else {
+            saveVideo(url, to: base, title: "Recording saved")
         }
     }
 
-    private func reveal(_ url: URL) {
+    private func saveVideo(_ url: URL, to base: URL, title: String) {
+        let dest = base.appendingPathExtension("mp4")
+        do {
+            try FileManager.default.moveItem(at: url, to: dest)
+            reveal(dest, title: title)
+        } catch {
+            // Still in the temporary folder; show it rather than lose it.
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            Notifier.show("Couldn't save to \(base.deletingLastPathComponent().lastPathComponent)",
+                          "\(error.localizedDescription) The recording is selected in Finder; move it somewhere safe.",
+                          duration: 8)
+        }
+    }
+
+    private func reveal(_ url: URL, title: String = "Recording saved") {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([url as NSURL])
         NSWorkspace.shared.activateFileViewerSelecting([url])
-        Notifier.show("Recording saved", "Copied to the clipboard, ready to paste.", duration: 3)
+        Notifier.show(title, "Copied to the clipboard, ready to paste.", duration: 3)
     }
 
     /// Samples the video at 12 fps, scaled to ≤ 960 px wide, into a looping GIF.
-    static func makeGIF(from video: URL, to out: URL, fps: Double = 12, maxWidth: CGFloat = 960) async -> Bool {
+    /// Off the main actor: encoding takes seconds and would freeze the app.
+    nonisolated static func makeGIF(from video: URL, to out: URL, fps: Double = 12, maxWidth: CGFloat = 960) async -> Bool {
         let asset = AVURLAsset(url: video)
         guard let duration = try? await asset.load(.duration), duration.seconds > 0 else { return false }
         let gen = AVAssetImageGenerator(asset: asset)

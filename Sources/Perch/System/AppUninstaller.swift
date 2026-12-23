@@ -18,9 +18,12 @@ final class AppUninstaller: ObservableObject {
         var kind: String { url.deletingLastPathComponent().lastPathComponent }
     }
 
-    @Published private(set) var app: (url: URL, name: String, bundleID: String, icon: NSImage, size: Int64)?
+    typealias App = (url: URL, name: String, bundleID: String, icon: NSImage, size: Int64)
+    @Published private(set) var app: App?
     @Published var leftovers: [Leftover] = []
     @Published private(set) var scanning = false
+    /// Waiting for the app to quit, or moving its files.
+    @Published private(set) var working = false
 
     static let searchRoots = [
         "Application Support", "Caches", "Preferences", "Containers", "Group Containers",
@@ -128,21 +131,45 @@ final class AppUninstaller: ObservableObject {
     }
 
     func uninstall() {
-        guard let app else { return }
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID)
-        running.forEach { $0.terminate() }
-        // Give a running app a moment to quit (and stop rewriting its caches)
-        // without freezing the settings window while it does.
-        let delay: TimeInterval = running.isEmpty ? 0 : 1.0
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.trash(app) }
+        guard let app, !working else { return }
+        working = true
+        Self.running(app.bundleID).forEach { $0.terminate() }
+        trashOnceQuit(app, until: Date().addingTimeInterval(10))
     }
 
-    private func trash(_ app: (url: URL, name: String, bundleID: String, icon: NSImage, size: Int64)) {
-        let urls = [app.url] + leftovers.filter(\.selected).map(\.url)
+    private static func running(_ bundleID: String) -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
+    }
+
+    /// Waits for the app to quit without freezing the settings window. One
+    /// that is asking about unsaved work stays open, so it is left alone
+    /// rather than moved out from under the user or forced to quit.
+    private func trashOnceQuit(_ app: App, until deadline: Date) {
+        guard self.app?.url == app.url else { working = false; return }   // cancelled meanwhile
+        if Self.running(app.bundleID).isEmpty { return trash(app) }
+        guard Date() < deadline else {
+            working = false
+            Notifier.show("\(app.name) is still running",
+                          "Nothing was moved. Quit it, then try again.", duration: 5)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.trashOnceQuit(app, until: deadline)
+        }
+    }
+
+    private func trash(_ app: App) {
+        // After a partial failure a retry only has what is still there to move.
+        let urls = ([app.url] + leftovers.filter(\.selected).map(\.url))
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
         NSWorkspace.shared.recycle(urls) { [weak self] trashed, error in
             DispatchQueue.main.async {
+                self?.working = false
                 if let error {
                     Notifier.show("Couldn't move everything", error.localizedDescription, duration: 4)
+                    // Keep what is left on screen so it can be retried.
+                    self?.dropMoved(app)
+                    return
                 } else {
                     Notifier.show("\(app.name) moved to the Trash",
                                   "\(trashed.count) item\(trashed.count == 1 ? "" : "s"), \(SystemMonitor.bytes(UInt64(max(0, self?.totalSelected ?? 0))))",
@@ -151,6 +178,12 @@ final class AppUninstaller: ObservableObject {
                 self?.clear()
             }
         }
+    }
+
+    private func dropMoved(_ moved: App) {
+        guard app?.url == moved.url else { return }
+        leftovers.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
+        if !FileManager.default.fileExists(atPath: moved.url.path) { app?.size = 0 }
     }
 
     private static func scan(bundleID: String, appName: String) -> [Leftover] {

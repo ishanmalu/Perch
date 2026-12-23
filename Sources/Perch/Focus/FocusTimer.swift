@@ -14,7 +14,7 @@ final class FocusTimer: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var endsAt: Date?
-    @Published private(set) var completedToday = 0
+    @Published private var completed: (count: Int, day: Date) = (0, .distantPast)
     @Published private(set) var paused: TimeInterval?   // remaining while paused
 
     private var ticker: Timer?
@@ -36,9 +36,16 @@ final class FocusTimer: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        if Calendar.current.isDateInToday(d.object(forKey: "focus.day") as? Date ?? .distantPast) {
-            completedToday = d.integer(forKey: "focus.count")
-        }
+        completed = (d.integer(forKey: "focus.count"), d.object(forKey: "focus.day") as? Date ?? .distantPast)
+    }
+
+    /// Worked out on each read: Perch runs for weeks, so a count settled at
+    /// launch would carry yesterday's blocks into today.
+    var completedToday: Int { Self.count(completed.count, from: completed.day, on: Date()) }
+
+    /// Pure, self-tested.
+    static func count(_ count: Int, from day: Date, on now: Date, calendar: Calendar = .current) -> Int {
+        calendar.isDate(day, inSameDayAs: now) ? count : 0
     }
 
     func startWork() { begin(.work, minutes: Prefs.shared.focusMinutes) }
@@ -77,9 +84,9 @@ final class FocusTimer: ObservableObject {
         guard remaining <= 0 else { return }
         NSSound(named: "Glass")?.play()
         if phase == .work {
-            completedToday += 1
-            UserDefaults.standard.set(Date(), forKey: "focus.day")
-            UserDefaults.standard.set(completedToday, forKey: "focus.count")
+            completed = (completedToday + 1, Date())
+            UserDefaults.standard.set(completed.day, forKey: "focus.day")
+            UserDefaults.standard.set(completed.count, forKey: "focus.count")
             Notifier.show("Focus block done", "Take \(Prefs.shared.breakMinutes) minutes.", duration: 4)
             startRest()
         } else {
@@ -111,12 +118,14 @@ final class FocusTimer: ObservableObject {
 
     private static func runShortcut(_ name: String) {
         guard Prefs.shared.focusUsesShortcuts else { return }
-        DispatchQueue.global(qos: .utility).async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
-            p.arguments = ["run", name]
-            p.standardOutput = Pipe(); p.standardError = Pipe()
-            try? p.run()
-        }
+        // Started here rather than on a background queue: on quit the process
+        // is gone before that queue runs, leaving Do Not Disturb on. Only the
+        // launch is waited for, and the child outlives Perch.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        p.arguments = ["run", name]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
     }
 }

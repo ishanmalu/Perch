@@ -52,19 +52,32 @@ final class CalendarPeek: ObservableObject {
         let now = Date()
         let pred = store.predicateForEvents(withStart: now.addingTimeInterval(-15 * 60),
                                             end: now.addingTimeInterval(24 * 3600), calendars: nil)
-        let ev = store.events(matching: pred)
+        let events = store.events(matching: pred)
             .filter { !$0.isAllDay && $0.endDate > now && $0.status != .canceled }
             .filter { e in
                 // Skip ones you've declined.
                 !(e.attendees ?? []).contains { $0.isCurrentUser && $0.participantStatus == .declined }
             }
-            .sorted { $0.startDate < $1.startDate }
-            .first
-        next = ev.map {
+        let index = Self.pick(events.map { ($0.startDate, $0.endDate) }, now: now)
+        next = index.map { events[$0] }.map {
             Meeting(title: $0.title ?? "Untitled", start: $0.startDate, end: $0.endDate,
                     calendarColor: $0.calendar.color,
                     joinURL: Self.joinLink(in: [$0.url?.absoluteString, $0.location, $0.notes]))
         }
+    }
+
+    /// Pure, self-tested: which event to show. One that just started keeps its
+    /// Join button for latecomers; after that a meeting about to begin
+    /// outranks the one in progress, so a long block can't hide the next call.
+    static func pick(_ events: [(start: Date, end: Date)], now: Date) -> Int? {
+        let running = events.indices.filter { events[$0].start <= now && events[$0].end > now }
+            .max { events[$0].start < events[$1].start }
+        let upcoming = events.indices.filter { events[$0].start > now }
+            .min { events[$0].start < events[$1].start }
+        guard let running else { return upcoming }
+        guard let upcoming else { return running }
+        if now.timeIntervalSince(events[running].start) < 10 * 60 { return running }
+        return events[upcoming].start.timeIntervalSince(now) <= 15 * 60 ? upcoming : running
     }
 
     /// Pure, self-tested: the first video-call link in any of the fields.

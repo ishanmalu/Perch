@@ -83,7 +83,15 @@ final class WindowSwitcher {
 
     /// Classic Alt-Tab: hold the modifier, tap Tab to walk the list, let go to
     /// switch. If the switcher is already up, another press just advances it.
-    func holdToSwitch(modifier: NSEvent.ModifierFlags = .option) {
+    ///
+    /// The modifier comes from the shortcut itself, so rebinding Alt-Tab to
+    /// ⌃⇥ still holds; `modifier` only applies if no shortcut is set.
+    func holdToSwitch(modifier fallback: NSEvent.ModifierFlags = .option) {
+        guard let modifier = Self.holdModifier(for: Prefs.shared.hotkey("switcher.altTab"), fallback: fallback) else {
+            // A bare key has nothing to hold: open the picker and leave it up.
+            toggle()
+            return
+        }
         if isOpen, holdModifier != nil {
             move(by: 1, in: model.filtered)
             return
@@ -94,8 +102,8 @@ final class WindowSwitcher {
         }
         guard AX.isTrusted(prompt: true) else {
             let (title, body) = AX.accessibilityMessage(
-                feature: "The window switcher reads window titles through Accessibility.")
-            Notifier.needsPermission(title, body, pane: "Privacy_Accessibility")
+                feature: "macOS has to allow the switcher to see your windows.")
+            Notifier.needsPermission(title, body, pane: SystemSettings.controlPane)
             return
         }
         if isOpen { close() }
@@ -130,6 +138,16 @@ final class WindowSwitcher {
         }
     }
 
+    /// Pure, self-tested: which modifiers have to stay down. Shift only counts
+    /// when it's the only one, since it also means "walk backwards". Nil when
+    /// the shortcut has no modifier at all.
+    static func holdModifier(for spec: HotkeySpec?, fallback: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags? {
+        guard let spec else { return fallback }
+        let main = spec.cocoaFlags.intersection([.command, .option, .control])
+        if !main.isEmpty { return main }
+        return spec.cocoaFlags.contains(.shift) ? .shift : nil
+    }
+
     private func finishQuickSwitch() {
         guard let p = pending else { return }
         clearPending()
@@ -158,8 +176,8 @@ final class WindowSwitcher {
     func open(style: SwitcherStyle) {
         guard AX.isTrusted(prompt: true) else {
             let (title, body) = AX.accessibilityMessage(
-                feature: "The window switcher reads window titles through Accessibility.")
-            Notifier.needsPermission(title, body, pane: "Privacy_Accessibility")
+                feature: "macOS has to allow the switcher to see your windows.")
+            Notifier.needsPermission(title, body, pane: SystemSettings.controlPane)
             return
         }
         // close() clears holdModifier, but holdToSwitch has just set it — carry
@@ -393,7 +411,10 @@ private struct SwitcherView: View {
             Image(systemName: "macwindow.on.rectangle")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color.accentColor)
-            Text(model.query.isEmpty ? "Type to filter windows" : model.query)
+            // Letters are commands while the modifier is held (Q quits an app),
+            // so never invite typing there.
+            Text(!model.query.isEmpty ? model.query
+                 : model.holdMode ? "Release to switch" : "Type to filter windows")
                 .font(.system(size: 14))
                 .foregroundStyle(model.query.isEmpty ? .tertiary : .primary)
             Spacer()

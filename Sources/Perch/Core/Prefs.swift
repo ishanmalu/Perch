@@ -17,6 +17,8 @@ final class Prefs: ObservableObject {
     /// Skip anything that pattern-matches an API key, token, or private key.
     var clipboardSkipSecrets: Bool { get { get("clip.skipSecrets", true) } set { set("clip.skipSecrets", newValue) } }
     var clipboardPasteOnPick: Bool { get { get("clip.pasteOnPick", true) } set { set("clip.pasteOnPick", newValue) } }
+    /// Read the words in copied images on this Mac, so they can be searched.
+    var clipboardReadImages: Bool { get { get("clip.readImages", true) } set { set("clip.readImages", newValue) } }
     /// Bundle IDs we never record from (password managers etc).
     var clipboardIgnoredApps: [String] {
         get { get("clip.ignored", ["com.apple.keychainaccess", "com.1password.1password", "com.agilebits.onepassword7"]) }
@@ -51,6 +53,9 @@ final class Prefs: ObservableObject {
 
     // MARK: Onboarding
     var onboardingDone: Bool { get { get("onboarding.done", false) } set { set("onboarding.done", newValue) } }
+    /// Whether window control was allowed the last time Perch started.
+    var hadControlPermission: Bool { get { get("ax.had", false) } set { set("ax.had", newValue) } }
+    var iconHiddenExplained: Bool { get { get("icon.hiddenExplained", false) } set { set("icon.hiddenExplained", newValue) } }
     /// Last Settings sidebar page, restored on the next open.
     var settingsTab: String { get { get("settings.tab", "general") } set { set("settings.tab", newValue) } }
 

@@ -14,7 +14,7 @@ enum RenderMode {
     static var isActive = false
 
     /// Version shown in place of the bundle's, which is absent under the harness.
-    static var version = "1.8.0"
+    static var version = "1.10.2"
 
     /// A representative process list, so screenshots do not expose the apps
     /// running on the machine that rendered them.
@@ -39,6 +39,25 @@ enum RenderMode {
         }
     }
 
+    /// A made-up clipboard history, so images never show a real one.
+    static let demoClips: [ClipItem] = {
+        func clip(_ kind: ClipItem.Kind, _ text: String, _ app: String, minutes: Double, pinned: Bool = false,
+                  files: [String]? = nil) -> ClipItem {
+            ClipItem(kind: kind, text: text, sourceName: app, date: Date().addingTimeInterval(-60 * minutes),
+                     pinned: pinned, hash: text, filePaths: files)
+        }
+        return [
+            clip(.text, "12 Harbour Street, 00100 Helsinki", "Contacts", minutes: 900, pinned: true),
+            clip(.text, "Thanks for sending this over. I read it on the train this morning and it looks good to me.\n\n"
+                 + "Two small things: the dates on page 3 are a week out, and the budget table is missing the travel row.", "Mail", minutes: 2),
+            clip(.url, "https://github.com/ishanmalu/Perch", "Safari", minutes: 6),
+            clip(.color, "#3B82F6", "Figma", minutes: 14),
+            clip(.file, "/Users/me/Documents/Budget 2026.numbers", "Finder", minutes: 31, files: ["/Users/me/Documents/Budget 2026.numbers"]),
+            clip(.text, "brew install --cask perch", "Terminal", minutes: 48),
+            clip(.text, "Meeting moved to 14:30, same room", "Messages", minutes: 65),
+        ]
+    }()
+
     /// A representative Wi-Fi link for documentation images.
     static let demoWiFi = WiFiLink(
         interfaceName: "Wi-Fi", linkRateMbps: 780, rssi: -47, noise: -94,
@@ -53,8 +72,22 @@ enum RenderMode {
     static func icon(forBundleID id: String) -> NSImage? {
         if !id.isEmpty,
            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+            return standardRange(NSWorkspace.shared.icon(forFile: url.path))
         }
         return nil
+    }
+
+    /// Some app icons are HDR, and a rendered picture that holds one comes out
+    /// with everything else dimmed.
+    private static func standardRange(_ icon: NSImage) -> NSImage {
+        let side = 64
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return icon }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        icon.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage().map { NSImage(cgImage: $0, size: CGSize(width: 32, height: 32)) } ?? icon
     }
 }

@@ -45,6 +45,7 @@ final class AudioControl: ObservableObject {
     @Published private(set) var volumeSettable = false
 
     private var timer: Timer?
+    var isRunning: Bool { timer != nil }
 
     private static func address(_ selector: AudioObjectPropertySelector,
                                 _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal)

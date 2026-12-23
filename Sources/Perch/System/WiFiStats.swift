@@ -15,7 +15,7 @@ struct WiFiLink {
     var noise: Int                  // dBm
     var channel: Int
     var band: String                // "2.4 GHz" / "5 GHz" / "6 GHz"
-    var widthMHz: Int
+    var widthMHz: Int               // 0 when macOS has no name for it, as with 320 MHz
     var standard: String            // "Wi-Fi 5", "Wi-Fi 6", ...
     var security: String
 
@@ -72,6 +72,8 @@ enum WiFiStats {
 
         let standard: String
         switch i.activePHYMode() {
+        // Wi-Fi 7, by value: the named case is missing from older SDKs.
+        case let mode where mode.rawValue == 7: standard = "Wi-Fi 7"
         case .mode11a, .mode11b, .mode11g: standard = "Legacy"
         case .mode11n:  standard = "Wi-Fi 4"
         case .mode11ac: standard = "Wi-Fi 5"

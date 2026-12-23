@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(
             CommandLine.arguments.contains("--regular") ? .regular : .accessory)
 
+        Self.setupMainMenu()
         setupStatusItem()
         setupPopover()
         registerHotkeys()
@@ -34,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = DisplayPresets.shared
         _ = Workspaces.shared
         _ = DDC.shared
+        // Its triggers (an app opening, the charger, a display) have to work
+        // from launch too, not from the first time the panel is opened.
+        _ = PreventSleep.shared
         WindowSnapping.shared.sync()
         MenuBarHider.shared.sync()
         SnippetStore.shared.sync()
@@ -74,13 +78,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !Prefs.shared.onboardingDone, AX.isTrusted(prompt: false) {
             Prefs.shared.onboardingDone = true
         }
+        let trusted = AX.isTrusted(prompt: false)
         if !Prefs.shared.onboardingDone {
             OnboardingWindow.shared.show()
-        } else if !AX.isTrusted(prompt: false) {
-            Notifier.needsPermission("Perch needs Accessibility access",
-                                     "Window management, the switcher, and keyboard cleaning stay off until it is granted.",
-                                     pane: "Privacy_Accessibility")
+        } else if !trusted, Prefs.shared.hadControlPermission {
+            // Said once, when access was lost. Someone who never granted it
+            // uses the parts that don't need it and shouldn't be nagged.
+            let (title, body) = AX.accessibilityMessage(feature: "Windows, the switcher and pasting for you are off.")
+            Notifier.needsPermission(title, body, pane: SystemSettings.controlPane)
         }
+        Prefs.shared.hadControlPermission = trusted
+        // macOS places the icon a moment after launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.checkIconIsShowing() }
 
         // Excluded apps (games, VMs, remote desktops) get their keys back
         // while they are in front.
@@ -91,10 +100,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.syncExclusions()   // an excluded app may already be in front
     }
 
+    /// Opening Perch again, from Finder or Spotlight, shows the panel. It is
+    /// the natural thing to try when the icon can't be found.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if fallbackPanel == nil, !popover.isShown, !flag { togglePopover() }
+        return false
+    }
+
     /// A recording in progress has to finish writing before the process
     /// exits, so quitting waits for it rather than cutting the file off.
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard ScreenRecorder.shared.isRecording else { return .terminateNow }
+        guard ScreenRecorder.shared.isBusy else { return .terminateNow }
         ScreenRecorder.shared.stop { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
@@ -106,9 +122,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NightMode.shared.shutdown()
         PreventSleep.shared.shutdown()
         InputCleaner.shared.stop(reason: "Perch quit")
+        ClipboardStore.shared.flush()
     }
 
     // MARK: - Menu bar
+
+    /// Never visible, because Perch has no Dock icon, but text fields only
+    /// answer ⌘C, ⌘V, ⌘A and ⌘Z when a menu provides them.
+    static func setupMainMenu() {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [(String, Selector, String)]) {
+            let menu = NSMenu(title: title)
+            for (name, action, key) in items { menu.addItem(withTitle: name, action: action, keyEquivalent: key) }
+            let holder = NSMenuItem()
+            holder.submenu = menu
+            main.addItem(holder)
+        }
+        submenu("Perch", [])
+        submenu("Edit", [("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"),
+                         ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"),
+                         ("Paste", #selector(NSText.paste(_:)), "v"),
+                         ("Select All", #selector(NSText.selectAll(_:)), "a")])
+        submenu("Window", [("Close", #selector(NSWindow.performClose(_:)), "w")])
+        NSApp.mainMenu = main
+    }
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -189,9 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupPopover() {
-        popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = true
+        popover = PanelPopover()
     }
 
     /// The popover must never be taller than the screen it drops out of, or it
@@ -201,11 +236,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = MainPanelView(
             maxHeight: max(320, available - 32),
             onOpenSettings: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.dismissPanel()
                 SettingsWindow.shared.show()
             },
             onQuit: { NSApp.terminate(nil) },
-            onDismiss: { [weak self] in self?.popover.performClose(nil) }
+            onDismiss: { [weak self] in self?.dismissPanel() }
         )
         let controller = NSHostingController(rootView: panel)
         // Let AppKit track the SwiftUI content size instead of being handed one
@@ -216,12 +251,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return controller
     }
 
+    private func dismissPanel() {
+        popover.performClose(nil)
+        if fallbackPanel != nil { MainPanelView.stopReadings() }
+        fallbackPanel?.close()
+        fallbackPanel = nil
+        panelController = nil
+    }
+
     func togglePopover() {
-        if let panel = fallbackPanel {
-            panel.close()
-            fallbackPanel = nil
-            return
-        }
+        if fallbackPanel != nil { dismissPanel(); return }
         if popover.isShown {
             popover.performClose(nil)
             return
@@ -252,8 +291,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let frame = window.frame
         guard frame.width > 1, frame.height > 1 else { return false }
         guard let screen = window.screen ?? NSScreen.main else { return false }
-        // Require the item to actually sit inside the screen it claims.
-        return screen.frame.intersects(frame) && frame.minX >= screen.frame.minX - 1
+        // Require the item to actually sit inside the screen it claims, and
+        // not in the gap behind the camera.
+        guard screen.frame.intersects(frame), frame.minX >= screen.frame.minX - 1 else { return false }
+        if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea,
+           frame.midX > left.maxX, frame.midX < right.minX { return false }
+        return true
     }
 
     private func showFallbackPanel() {
@@ -263,12 +306,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                height: max(320, fitting.height)),
                                   hosting: controller.view)
         panelController = controller   // keep the hosting controller alive
+        panel.onCancel = { [weak self] in self?.dismissPanel() }
         panel.showTopTrailing()
         fallbackPanel = panel
+        if !MenuBarHider.shared.isCollapsed { explainHiddenIcon() }
+    }
 
-        Notifier.show("Perch's menu bar icon is hidden",
-                      "Your menu bar is full or the notch is covering it. Showing the panel here instead — ⌃⌥Space opens it any time.",
-                      duration: 6)
+    /// Says so once when the icon is missing, and again only after it has been
+    /// back. Perch looks broken otherwise: it runs, but there is nothing to click.
+    private func checkIconIsShowing() {
+        guard let button = statusItem.button, !MenuBarHider.shared.isCollapsed else { return }
+        let showing = statusItemIsReachable(button)
+        if !showing, !Prefs.shared.iconHiddenExplained { explainHiddenIcon() }
+        Prefs.shared.iconHiddenExplained = !showing
+    }
+
+    private func explainHiddenIcon() {
+        let shortcut = Prefs.shared.hotkey("panel").map { "\($0.display) opens the panel any time. " } ?? ""
+        // macOS doesn't say why an icon is missing, so neither does this.
+        // The page that can turn it off arrived in macOS 26.
+        guard #available(macOS 26, *) else {
+            Notifier.show("Perch's menu bar icon isn't showing",
+                          shortcut + "The menu bar may be full, or the icon may be behind the camera.", duration: 7)
+            return
+        }
+        Notifier.show("Perch's menu bar icon isn't showing",
+                      shortcut + "Check that Perch is turned on under Menu Bar settings, or make room by removing another icon.",
+                      duration: 9, action: .init(title: "Open Menu Bar Settings") { SystemSettings.openMenuBar() })
     }
 
     private func showContextMenu() {
@@ -391,5 +455,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FocusTimer.shared.phase == .idle ? FocusTimer.shared.startWork() : FocusTimer.shared.stop()
         }
         hk.register("menuHider") { MenuBarHider.shared.setCollapsed(!MenuBarHider.shared.isCollapsed) }
+    }
+}
+
+/// The panel's popover. A closed popover keeps its view, and SwiftUI then never
+/// says the view has gone, so letting go of it here is what stops the readings.
+final class PanelPopover: NSPopover, NSPopoverDelegate {
+    override init() {
+        super.init()
+        behavior = .transient
+        animates = true
+        delegate = self
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func popoverDidClose(_ notification: Notification) {
+        guard !isShown else { return }   // reopened while it was closing
+        MainPanelView.stopReadings()
+        contentViewController = nil
     }
 }

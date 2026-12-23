@@ -46,41 +46,60 @@ final class WindowThumbnails: ObservableObject {
     /// re-opening the switcher is instant.
     func capture(_ ids: [CGWindowID]) {
         guard isAuthorized else { return }
-        let fresh = Date().addingTimeInterval(-4)
+        evictStale()
 
+        var needed: [CGWindowID] = []
         for id in ids {
-            if let hit = cache[id], hit.at > fresh {
+            if let hit = cache[id] {
                 images[id] = hit.image
-                continue
+            } else if inFlight.insert(id).inserted {
+                needed.append(id)
             }
-            guard !inFlight.contains(id) else { continue }
-            inFlight.insert(id)
+        }
+        guard !needed.isEmpty else { return }
 
-            Task { @MainActor [weak self] in
-                let shot = await Self.screenshot(windowID: id)
-                guard let self else { return }
-                self.inFlight.remove(id)
-                guard let shot else { return }
-                self.cache[id] = (shot, Date())
-                self.images[id] = shot
+        Task { @MainActor [weak self] in
+            // One enumeration for the whole batch: it lists every window on
+            // the system, so asking again per thumbnail is the slow part.
+            // onScreenWindowsOnly would drop anything on another Space, which
+            // is exactly the window you are most likely reaching for.
+            let content = try? await SCShareableContent.excludingDesktopWindows(
+                false, onScreenWindowsOnly: false)
+            let windows = Dictionary((content?.windows ?? []).map { ($0.windowID, $0) },
+                                     uniquingKeysWith: { first, _ in first })
+            for id in needed {
+                guard let window = windows[id] else { self?.inFlight.remove(id); continue }
+                Task { @MainActor [weak self] in
+                    let shot = await Self.screenshot(of: window)
+                    guard let self else { return }
+                    self.inFlight.remove(id)
+                    guard let shot else { return }
+                    self.cache[id] = (shot, Date())
+                    self.images[id] = shot
+                }
             }
         }
     }
 
     func clear() {
         images.removeAll()
-        // Keep `cache` — it is what makes a re-open feel instant.
+        // Keep `cache` briefly — it is what makes a re-open feel instant —
+        // then let go of it, or every window ever previewed stays in memory.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.cacheLife + 1) { [weak self] in
+            self?.evictStale()
+        }
     }
 
-    private static func screenshot(windowID: CGWindowID) async -> NSImage? {
+    /// How long a preview counts as current.
+    private static let cacheLife: TimeInterval = 4
+
+    private func evictStale() {
+        let fresh = Date().addingTimeInterval(-Self.cacheLife)
+        cache = cache.filter { $0.value.at > fresh }
+    }
+
+    private static func screenshot(of window: SCWindow) async -> NSImage? {
         do {
-            // onScreenWindowsOnly would drop anything on another Space, which
-            // is exactly the window you are most likely reaching for.
-            let content = try await SCShareableContent.excludingDesktopWindows(
-                false, onScreenWindowsOnly: false)
-            guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
-                return nil
-            }
             let filter = SCContentFilter(desktopIndependentWindow: window)
 
             let config = SCStreamConfiguration()
@@ -104,40 +123,46 @@ final class WindowThumbnails: ObservableObject {
 extension AXWindow {
     /// The CGWindowID behind this Accessibility element.
     ///
-    /// AX exposes no public way to get one, so this matches the element against
-    /// the window server's list by owning process, title, and frame. Matching on
-    /// all three keeps documents with identical titles apart.
+    /// AX exposes no public way to get one. When the private lookup is missing,
+    /// this matches the element against the window server's list by owning
+    /// process, title, and frame.
     func windowID() -> CGWindowID? {
+        if let id = AX.windowID(of: element) { return id }
+
         // Not .optionOnScreenOnly: that hides windows on other Spaces, which
         // would leave exactly those entries without a preview.
         guard let infoList = CGWindowListCopyWindowInfo(
             [.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return nil }
 
-        let myTitle = title
-        let myFrame = frame
-
-        var titleMatch: CGWindowID?
+        var candidates: [(id: CGWindowID, title: String, frame: CGRect?)] = []
         for info in infoList {
             guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
                   (info[kCGWindowLayer as String] as? Int) == 0,
                   let number = info[kCGWindowNumber as String] as? CGWindowID
             else { continue }
 
-            let name = info[kCGWindowName as String] as? String ?? ""
-
-            if let myFrame, let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
-               let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
-               abs(rect.origin.x - myFrame.origin.x) < 2, abs(rect.origin.y - myFrame.origin.y) < 2,
-               abs(rect.width - myFrame.width) < 2, abs(rect.height - myFrame.height) < 2 {
-                return number
-            }
-            if !name.isEmpty, name == myTitle, titleMatch == nil {
-                titleMatch = number
-            }
+            let bounds = (info[kCGWindowBounds as String] as? [String: CGFloat])
+                .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
+            candidates.append((number, info[kCGWindowName as String] as? String ?? "", bounds))
         }
-        // Frames can lag a moving window; the title is a decent second choice.
-        return titleMatch
+        return Self.bestMatch(candidates, title: title, frame: frame)
+    }
+
+    /// Pure, self-tested. Two maximised windows of one app share a frame, so a
+    /// frame match alone isn't enough when a title can settle it. Titles are
+    /// blank without Screen Recording, and frames can lag a moving window, so
+    /// each is still a fallback on its own.
+    static func bestMatch(_ candidates: [(id: CGWindowID, title: String, frame: CGRect?)],
+                          title: String, frame: CGRect?) -> CGWindowID? {
+        let sameFrame = candidates.filter { c in
+            guard let a = c.frame, let b = frame else { return false }
+            return a.isClose(to: b, within: 2)
+        }
+        func titled(_ list: [(id: CGWindowID, title: String, frame: CGRect?)]) -> CGWindowID? {
+            title.isEmpty ? nil : list.first { $0.title == title }?.id
+        }
+        return titled(sameFrame) ?? sameFrame.first?.id ?? titled(candidates)
     }
 
     /// Closes the window through its close button, as clicking it would.
@@ -152,5 +177,13 @@ extension AXWindow {
     func minimize() -> Bool {
         AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString,
                                      kCFBooleanTrue) == .success
+    }
+}
+
+extension CGRect {
+    /// Equal give or take a few points, since apps round and clamp what they're given.
+    func isClose(to other: CGRect, within tolerance: CGFloat) -> Bool {
+        abs(minX - other.minX) < tolerance && abs(minY - other.minY) < tolerance
+            && abs(width - other.width) < tolerance && abs(height - other.height) < tolerance
     }
 }

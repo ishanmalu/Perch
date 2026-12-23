@@ -23,9 +23,7 @@ enum Notifier {
     /// Shows a missing-permission message with a button straight to the right pane.
     static func needsPermission(_ title: String, _ body: String, pane: String) {
         show(title, body, duration: 8, action: Action(title: "Open System Settings") {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-                NSWorkspace.shared.open(url)
-            }
+            SystemSettings.openPrivacy(pane)
         })
     }
 
@@ -63,7 +61,7 @@ enum Notifier {
             bodyLabel.textColor = .secondaryLabelColor
             bodyLabel.alignment = .center
             bodyLabel.lineBreakMode = .byWordWrapping
-            bodyLabel.maximumNumberOfLines = 3
+            bodyLabel.maximumNumberOfLines = 5
             stack.addArrangedSubview(bodyLabel)
         }
 

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general, displays, windows, menuBar, clipboard, battery, apps, disk, shortcuts
@@ -63,9 +64,26 @@ final class SettingsWindow {
         w.contentMinSize = CGSize(width: 700, height: 460)
         w.center()
         w.isReleasedWhenClosed = false
+        w.setFrameAutosaveName("PerchSettings")
         window = w
+        w.releaseContentOnClose { [weak self] in self?.window = nil }
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
+    }
+}
+
+extension NSWindow {
+    /// A closed window keeps its SwiftUI view, which then never hears that it
+    /// has gone and leaves its timers and key monitors running.
+    func releaseContentOnClose(_ then: @escaping () -> Void) {
+        var token: NSObjectProtocol?
+        token = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: self, queue: .main) { [weak self] _ in
+            if let token { NotificationCenter.default.removeObserver(token) }
+            then()
+            // After the close finishes; it still uses the view.
+            DispatchQueue.main.async { self?.contentViewController = nil }
+        }
     }
 }
 
@@ -93,25 +111,61 @@ private final class SettingsNSWindow: NSWindow {
 
 private struct SettingsRoot: View {
     @ObservedObject var selection: SettingsSelection
+    @State private var query = ""
+    @State private var found: SettingsEntry.ID?
+
+    private var searching: Bool { query.contains { !$0.isWhitespace } }
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsTab.allCases, selection: Binding(
-                get: { selection.tab }, set: { if let t = $0 { selection.tab = t } })) { tab in
-                Label {
-                    Text(tab.title)
-                } icon: {
-                    GlyphBadge(symbol: tab.symbol, tint: tab.tint, size: 20)
-                }
-                .tag(tab)
+            Group {
+                if searching { results } else { pages }
             }
             .listStyle(.sidebar)
+            .searchable(text: $query, placement: .sidebar, prompt: "Search settings")
+            .onChange(of: query) { _, _ in choose(SettingsEntry.matching(query).first?.id) }
             .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
         } detail: {
             page(selection.tab)
                 .navigationTitle(selection.tab.title)
         }
         .frame(minWidth: 700, minHeight: 460)
+    }
+
+    private var pages: some View {
+        List(SettingsTab.allCases, selection: Binding(
+            get: { selection.tab }, set: { if let t = $0 { selection.tab = t } })) { tab in
+            Label {
+                Text(tab.title)
+            } icon: {
+                GlyphBadge(symbol: tab.symbol, tint: tab.tint, size: 20)
+            }
+            .tag(tab)
+        }
+    }
+
+    private var results: some View {
+        let matches = SettingsEntry.matching(query)
+        return List(matches, selection: Binding(get: { found }, set: { choose($0) })) { entry in
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.title)
+                    Text(entry.tab.title).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                GlyphBadge(symbol: entry.tab.symbol, tint: entry.tab.tint, size: 20)
+            }
+            .tag(entry.id)
+        }
+        .overlay {
+            if matches.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }
+        }
+    }
+
+    /// Shows the page a result is on. The best match opens as you type.
+    private func choose(_ id: SettingsEntry.ID?) {
+        found = id
+        if let entry = SettingsEntry.all.first(where: { $0.id == id }) { selection.tab = entry.tab }
     }
 
     @ViewBuilder
@@ -152,7 +206,12 @@ private struct GeneralSettings: View {
                     Text("Battery").tag("bat")
                 }
                 Picker("Sample every", selection: Binding(
-                    get: { prefs.sampleInterval }, set: { prefs.sampleInterval = $0; SystemMonitor.shared.start() })) {
+                    get: { prefs.sampleInterval }, set: {
+                        prefs.sampleInterval = $0
+                        SystemMonitor.shared.start()
+                        HardwareStats.shared.restartIfRunning()
+                        ProcessMonitor.shared.restartIfRunning()
+                    })) {
                     Text("1 second").tag(1.0)
                     Text("2 seconds").tag(2.0)
                     Text("5 seconds").tag(5.0)
@@ -203,7 +262,7 @@ private struct GeneralSettings: View {
                     Button("Release notes") { updater.openReleasePage() }
                     if updater.state == .checking { ProgressView().controlSize(.small) }
                 }
-                Text("This is the only feature that uses the network. It contacts GitHub, compares versions, and verifies the download against the release checksum. Perch never installs an update itself — you drag it across.")
+                Text("Contacts GitHub and compares versions. A download you ask for is checked against the release checksum and Perch's own signature, then installed in place and Perch restarts. Where it can't replace itself, it shows the verified download in Finder instead. The speed test is the only other feature that uses the network.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Permissions") {
@@ -240,7 +299,7 @@ private struct WindowSettings: View {
                         value: Binding(get: { prefs.windowGap }, set: { prefs.windowGap = $0 }), in: 0...40, step: 2)
                 Toggle("Animate window moves", isOn: Binding(
                     get: { prefs.animateWindows }, set: { prefs.animateWindows = $0 }))
-                Text("Animation adds a short delay because each frame is a separate Accessibility call.")
+                Text("Animation adds a short delay because each step is a separate request to the other app.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Ask which window goes in which pane", isOn: Binding(
                     get: { prefs.askBeforeTiling }, set: { prefs.askBeforeTiling = $0 }))
@@ -289,7 +348,7 @@ private struct WindowSettings: View {
 
                 if prefs.wakeTrigger == SleepTrigger.appRunning.rawValue {
                     Picker("Watch for", selection: Binding(
-                        get: { prefs.wakeTriggerApp }, set: { prefs.wakeTriggerApp = $0 })) {
+                        get: { prefs.wakeTriggerApp }, set: { prefs.wakeTriggerApp = $0; PreventSleep.shared.triggerChanged() })) {
                         Text("Choose an app").tag("")
                         ForEach(RunningApps.list, id: \.0) { app in Text(app.1).tag(app.0) }
                     }
@@ -389,7 +448,6 @@ struct LayoutPreview: View {
 private struct ClipboardSettings: View {
     @ObservedObject var prefs = Prefs.shared
     @ObservedObject var store = ClipboardStore.shared
-    @State private var newIgnored = ""
 
     var body: some View {
         Form {
@@ -397,52 +455,75 @@ private struct ClipboardSettings: View {
                 Toggle("Record clipboard history", isOn: Binding(
                     get: { prefs.clipboardEnabled },
                     set: { prefs.clipboardEnabled = $0; $0 ? store.start() : store.stop() }))
-                Toggle("Store images", isOn: Binding(
-                    get: { prefs.clipboardStoreImages }, set: { prefs.clipboardStoreImages = $0 }))
-                Toggle("Skip things that look like keys or tokens", isOn: Binding(
-                    get: { prefs.clipboardSkipSecrets }, set: { prefs.clipboardSkipSecrets = $0 }))
-                Toggle("Paste immediately when picked", isOn: Binding(
+                if prefs.clipboardEnabled, let problem = ClipboardStore.accessProblem {
+                    LabeledContent(problem) {
+                        Button("Open System Settings") { SystemSettings.openPrivacy(SystemSettings.pasteboardPane) }
+                    }
+                }
+                Toggle("Paste right away when I pick a clip", isOn: Binding(
                     get: { prefs.clipboardPasteOnPick }, set: { prefs.clipboardPasteOnPick = $0 }))
-                Stepper("Keep \(prefs.clipboardLimit) entries",
+                Stepper("Keep \(prefs.clipboardLimit) clips",
                         value: Binding(get: { prefs.clipboardLimit }, set: { prefs.clipboardLimit = $0 }),
                         in: 20...2000, step: 20)
-                Stepper(prefs.clipboardKeepDays == 0 ? "Keep forever" : "Expire after \(prefs.clipboardKeepDays) days",
+                Stepper(prefs.clipboardKeepDays == 0 ? "Keep clips until the list is full" : "Delete clips after \(prefs.clipboardKeepDays) days",
                         value: Binding(get: { prefs.clipboardKeepDays }, set: { prefs.clipboardKeepDays = $0 }),
                         in: 0...365, step: 5)
+                Text("Pinned clips are always kept.").font(.caption).foregroundStyle(.secondary)
             }
-            Section("Never record from") {
-                ForEach(prefs.clipboardIgnoredApps, id: \.self) { bundleID in
+            Section("Images") {
+                Toggle("Keep copied images", isOn: Binding(
+                    get: { prefs.clipboardStoreImages }, set: { prefs.clipboardStoreImages = $0 }))
+                Toggle("Make text in images searchable", isOn: Binding(
+                    get: { prefs.clipboardReadImages },
+                    set: { prefs.clipboardReadImages = $0; if $0, prefs.clipboardEnabled { store.start() } }))
+                    .disabled(!prefs.clipboardStoreImages)
+                Text("Read on this Mac. Nothing is sent anywhere.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Privacy") {
+                Toggle("Skip things that look like keys or tokens", isOn: Binding(
+                    get: { prefs.clipboardSkipSecrets }, set: { prefs.clipboardSkipSecrets = $0 }))
+                ForEach(prefs.clipboardIgnoredApps, id: \.self) { id in
                     HStack {
-                        Text(bundleID).font(.system(size: 11, design: .monospaced))
+                        Text("Never record from \(Self.appName(id))")
                         Spacer()
-                        Button(role: .destructive) {
-                            prefs.clipboardIgnoredApps.removeAll { $0 == bundleID }
-                        } label: { Image(systemName: "minus.circle") }
+                        Button(role: .destructive) { prefs.clipboardIgnoredApps.removeAll { $0 == id } } label: {
+                            Image(systemName: "minus.circle")
+                        }
                         .buttonStyle(.borderless)
+                        .accessibilityLabel("Record from \(Self.appName(id)) again")
                     }
                 }
-                HStack {
-                    TextField("com.example.app", text: $newIgnored)
-                    Button("Add") {
-                        let v = newIgnored.trimmingCharacters(in: .whitespaces)
-                        guard !v.isEmpty else { return }
-                        prefs.clipboardIgnoredApps.append(v)
-                        newIgnored = ""
-                    }
-                }
-                Text("Apps that mark content as concealed (most password managers) are skipped automatically.")
+                Button("Ignore an App…", action: chooseApp)
+                Text("Password managers that mark what they copy as private are skipped automatically.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Storage") {
-                LabeledContent("Entries", value: "\(store.items.count)")
+            Section("History") {
+                LabeledContent("Clips", value: "\(store.items.count)")
                 HStack {
-                    Button("Clear unpinned") { store.clearAll(keepPinned: true) }
-                    Button("Clear everything", role: .destructive) { store.clearAll(keepPinned: false) }
+                    Button("Clear Unpinned") { store.clearAll(keepPinned: true) }
+                    Button("Clear Everything", role: .destructive) { store.clearAll(keepPinned: false) }
+                    if !store.removed.isEmpty { Button("Undo") { store.undoRemove() } }
                 }
             }
             SnippetSection()
         }
         .formStyle(.grouped)
+    }
+
+    private static func appName(_ id: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+            .map { FileManager.default.displayName(atPath: $0.path) } ?? id
+    }
+
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Ignore"
+        guard panel.runModal() == .OK else { return }
+        let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+        prefs.clipboardIgnoredApps += ids.filter { !prefs.clipboardIgnoredApps.contains($0) }
     }
 }
 
@@ -451,28 +532,30 @@ private struct ClipboardSettings: View {
 private struct DiskSettings: View {
     @ObservedObject var prefs = Prefs.shared
     @ObservedObject var cleaner = DiskCleaner.shared
-    @State private var confirming = false
+    /// What the open confirmation describes, and all that it will clean.
+    @State private var confirming: DiskCleaner.Plan?
     @State private var newName = ""
     @State private var newPath = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let plan = cleaner.plan
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 9) {
                 GlyphBadge(symbol: "internaldrive", tint: .purple, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(SystemMonitor.bytes(cleaner.totalReclaimable))
+                    Text(SystemMonitor.bytes(plan.bytes))
                         .font(.system(size: 16, weight: .semibold))
-                    Text("reclaimable from enabled targets")
+                    Text("in enabled targets")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if cleaner.scanning { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Scan") { cleaner.scan() }
-                Button("Clean enabled…") { confirming = true }
-                    .disabled(cleaner.totalReclaimable == 0)
+                Button("Clean enabled…") { confirming = plan }
+                    .disabled(plan.targets.isEmpty || cleaner.scanning)
             }
 
-            Text("Everything is moved to the Trash, never deleted outright — check it before emptying.")
+            Text("Everything is moved to the Trash, never deleted outright. Check it, then empty it to get the space back.")
                 .font(.caption).foregroundStyle(.secondary)
 
             List {
@@ -488,7 +571,9 @@ private struct DiskSettings: View {
                                 .foregroundStyle(.tertiary).lineLimit(1)
                         }
                         Spacer()
-                        if !result.exists {
+                        if !PathGuard.isSafe(result.target.path) {
+                            Text("not safe to clean").font(.caption).foregroundStyle(.orange)
+                        } else if !result.exists {
                             Text("not present").font(.caption).foregroundStyle(.tertiary)
                         } else {
                             Text(SystemMonitor.bytes(result.size))
@@ -519,15 +604,19 @@ private struct DiskSettings: View {
             }
         }
         .onAppear { if cleaner.results.isEmpty { cleaner.scan() } }
-        .confirmationDialog("Move \(SystemMonitor.bytes(cleaner.totalReclaimable)) to the Trash?",
-                            isPresented: $confirming, titleVisibility: .visible) {
+        .confirmationDialog("Move \(SystemMonitor.bytes(confirming?.bytes ?? 0)) to the Trash?",
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible, presenting: confirming) { plan in
             Button("Move to Trash", role: .destructive) {
-                cleaner.clean(prefs.diskTargets) { freed, failures in
-                    Notifier.show("Reclaimed \(SystemMonitor.bytes(freed))",
-                                  failures.isEmpty ? "Moved to the Trash." : "\(failures.count) items could not be moved.")
+                cleaner.clean(plan.targets) { moved, failures in
+                    Notifier.show("Moved \(SystemMonitor.bytes(moved)) to the Trash",
+                                  failures.isEmpty ? "Empty the Trash to get the space back."
+                                                   : "\(failures.count) items could not be moved.")
                 }
             }
             Button("Cancel", role: .cancel) {}
+        } message: { plan in
+            Text(plan.targets.map(\.name).joined(separator: ", "))
         }
     }
 

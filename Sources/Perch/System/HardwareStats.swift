@@ -1,5 +1,6 @@
 import Foundation
 import IOKit
+import SystemConfiguration
 import Darwin
 
 /// Hardware detail behind the summary gauges: per-core CPU, GPU utilisation,
@@ -16,6 +17,7 @@ final class HardwareStats: ObservableObject {
     struct Interface: Identifiable {
         let id: String
         let name: String
+        let isWiFi: Bool
         var bytesIn: UInt64
         var bytesOut: UInt64
         var rateIn: Double = 0
@@ -36,18 +38,19 @@ final class HardwareStats: ObservableObject {
     @Published private(set) var netHistory: [Double] = []
 
     private var previousCoreTicks: [UInt32] = []
-    private var previousDisk: (read: UInt64, write: UInt64, at: Date)?
+    private var previousDisk: (drives: [UInt64: DriveBytes], at: Date)?
     /// Last raw counter reading, kept at the kernel's own 32-bit width.
-    private var previousInterfaces: [String: (UInt32, UInt32)] = [:]
+    private var previousInterfaces: [String: SystemMonitor.InterfaceCounters] = [:]
     /// Wrap-corrected lifetime totals, accumulated from each delta.
     private var interfaceTotals: [String: (UInt64, UInt64)] = [:]
     private var previousInterfaceAt: Date?
     private var timer: Timer?
+    var isRunning: Bool { timer != nil }
 
     func start() {
         guard timer == nil else { return }
         sample()
-        timer = Timer.scheduledTimer(withTimeInterval: EnergySaver.shared.isActive ? 6 : 2, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: SystemMonitor.panelInterval, repeats: true) { [weak self] _ in
             self?.sample()
         }
         timer?.tolerance = 0.2   // let macOS coalesce wake-ups
@@ -59,7 +62,7 @@ final class HardwareStats: ObservableObject {
         timer = nil
     }
 
-    /// Picks up a new interval after battery saver turns on or off.
+    /// Picks up a new interval after battery saver or "Sample every" changes.
     func restartIfRunning() {
         guard timer != nil else { return }
         stop(); start()
@@ -163,6 +166,20 @@ final class HardwareStats: ObservableObject {
 
     // MARK: - Disk throughput
 
+    typealias DriveBytes = (read: UInt64, write: UInt64)
+
+    /// Pure, self-tested. Compared drive by drive, so ejecting one doesn't make
+    /// the total run backwards.
+    static func diskTraffic(from old: [UInt64: DriveBytes], to new: [UInt64: DriveBytes]) -> DriveBytes {
+        var total: DriveBytes = (0, 0)
+        for (id, now) in new {
+            guard let before = old[id], now.read >= before.read, now.write >= before.write else { continue }
+            total.read += now.read - before.read
+            total.write += now.write - before.write
+        }
+        return total
+    }
+
     private func readDisk() -> (read: Double, write: Double)? {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault,
@@ -170,8 +187,7 @@ final class HardwareStats: ObservableObject {
                                            &iterator) == KERN_SUCCESS else { return nil }
         defer { IOObjectRelease(iterator) }
 
-        var totalRead: UInt64 = 0
-        var totalWrite: UInt64 = 0
+        var drives: [UInt64: DriveBytes] = [:]
         while case let service = IOIteratorNext(iterator), service != 0 {
             defer { IOObjectRelease(service) }
             var properties: Unmanaged<CFMutableDictionary>?
@@ -179,56 +195,46 @@ final class HardwareStats: ObservableObject {
                                                     kCFAllocatorDefault, 0) == KERN_SUCCESS,
                   let dict = properties?.takeRetainedValue() as? [String: Any],
                   let stats = dict["Statistics"] as? [String: Any] else { continue }
-            totalRead += (stats["Bytes (Read)"] as? NSNumber)?.uint64Value ?? 0
-            totalWrite += (stats["Bytes (Write)"] as? NSNumber)?.uint64Value ?? 0
+            var id: UInt64 = 0
+            guard IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS else { continue }
+            drives[id] = ((stats["Bytes (Read)"] as? NSNumber)?.uint64Value ?? 0,
+                          (stats["Bytes (Write)"] as? NSNumber)?.uint64Value ?? 0)
         }
 
         let now = Date()
-        defer { previousDisk = (totalRead, totalWrite, now) }
+        defer { previousDisk = (drives, now) }
         guard let previous = previousDisk else { return nil }
         let elapsed = now.timeIntervalSince(previous.at)
         guard elapsed > 0 else { return nil }
-        return (Double(totalRead &- previous.read) / elapsed,
-                Double(totalWrite &- previous.write) / elapsed)
+        let moved = Self.diskTraffic(from: previous.drives, to: drives)
+        return (Double(moved.read) / elapsed, Double(moved.write) / elapsed)
     }
 
     // MARK: - Network interfaces
 
     private func readInterfaces() -> [Interface] {
-        var addrs: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&addrs) == 0, let first = addrs else { return interfaces }
-        defer { freeifaddrs(addrs) }
-
-        var totals: [String: (UInt32, UInt32)] = [:]
-        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            let name = String(cString: ptr.pointee.ifa_name)
-            guard ptr.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), name != "lo0" else { continue }
-            guard let data = ptr.pointee.ifa_data?.assumingMemoryBound(to: if_data.self) else { continue }
-            let existing = totals[name] ?? (0, 0)
-            totals[name] = (existing.0 &+ data.pointee.ifi_ibytes,
-                            existing.1 &+ data.pointee.ifi_obytes)
-        }
+        guard let totals = SystemMonitor.interfaceCounters() else { return interfaces }
+        learnPorts(totals.keys)
 
         let now = Date()
         let elapsed = previousInterfaceAt.map { now.timeIntervalSince($0) } ?? 0
         var result: [Interface] = []
         for (name, bytes) in totals {
-            // ifi_ibytes and ifi_obytes are 32-bit and wrap every 4.29 GB, which
-            // on a fast link is minutes. Subtracting at 32 bits gives the right
-            // delta across a wrap; widening first would turn it into ~1.8e19.
-            // Two wraps in one interval would need >17 Gbps, so one is enough.
+            // An interface seen for the first time has moved nothing yet.
+            let previous = previousInterfaces[name] ?? bytes
+            let received = SystemMonitor.counterDelta(from: previous.received, to: bytes.received)
+            let sent = SystemMonitor.counterDelta(from: previous.sent, to: bytes.sent)
             var running = interfaceTotals[name] ?? (0, 0)
-            if let previous = previousInterfaces[name] {
-                running.0 &+= UInt64(bytes.0 &- previous.0)
-                running.1 &+= UInt64(bytes.1 &- previous.1)
-            }
+            running.0 &+= received
+            running.1 &+= sent
             interfaceTotals[name] = running
 
-            var iface = Interface(id: name, name: Self.friendlyName(name),
+            var iface = Interface(id: name, name: ports[name]?.name ?? Self.friendlyName(name),
+                                  isWiFi: ports[name]?.isWiFi ?? false,
                                   bytesIn: running.0, bytesOut: running.1)
-            if let previous = previousInterfaces[name], elapsed > 0 {
-                iface.rateIn = Double(bytes.0 &- previous.0) / elapsed
-                iface.rateOut = Double(bytes.1 &- previous.1) / elapsed
+            if elapsed > 0 {
+                iface.rateIn = Double(received) / elapsed
+                iface.rateOut = Double(sent) / elapsed
             }
             result.append(iface)
         }
@@ -241,10 +247,26 @@ final class HardwareStats: ObservableObject {
             .sorted { ($0.rateIn + $0.rateOut) > ($1.rateIn + $1.rateOut) }
     }
 
+    /// What macOS calls each hardware port. en0 is Wi-Fi on a MacBook but
+    /// Ethernet on most desktops, so the BSD name alone can't say.
+    private var ports: [String: (name: String, isWiFi: Bool)] = [:]
+    private var askedPorts: Set<String> = []
+
+    /// Looks the ports up again only when an interface not seen before shows up.
+    private func learnPorts(_ names: some Sequence<String>) {
+        guard !askedPorts.isSuperset(of: names) else { return }
+        askedPorts.formUnion(names)
+        for port in SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] ?? [] {
+            guard let bsd = SCNetworkInterfaceGetBSDName(port) as String?,
+                  let name = SCNetworkInterfaceGetLocalizedDisplayName(port) as String? else { continue }
+            let type = SCNetworkInterfaceGetInterfaceType(port) as String?
+            ports[bsd] = (name, type == kSCNetworkInterfaceTypeIEEE80211 as String)
+        }
+    }
+
+    /// For interfaces that aren't hardware ports.
     private static func friendlyName(_ bsd: String) -> String {
         switch bsd {
-        case "en0": return "Wi-Fi"
-        case "en1", "en2", "en3": return "Ethernet (\(bsd))"
         case let n where n.hasPrefix("utun") || n.hasPrefix("ipsec"): return "VPN (\(bsd))"
         case let n where n.hasPrefix("bridge"): return "Bridge (\(bsd))"
         case let n where n.hasPrefix("awdl"): return "AirDrop"

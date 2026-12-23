@@ -38,6 +38,8 @@ final class ScreenshotOverlay {
     private var windows: [SelectionWindow] = []
     private var monitor: Any?
     private var taken = 0
+    /// Where they went, so the closing message only claims what happened.
+    private var saved = 0, copied = 0, saveFailed = false
     private var busy = false
 
     var isOpen: Bool { !windows.isEmpty }
@@ -56,7 +58,7 @@ final class ScreenshotOverlay {
 
     func open() {
         guard !isOpen else { return }
-        taken = 0
+        resetTally()
         for screen in NSScreen.screens {
             let w = SelectionWindow(screen: screen)
             w.onSelect = { [weak self] rect in self?.capture(rect) }
@@ -111,12 +113,17 @@ final class ScreenshotOverlay {
         monitor = nil
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
-        if taken > 0 {
-            Notifier.show(taken == 1 ? "1 screenshot saved" : "\(taken) screenshots saved",
+        // A failed save has its own message; don't cover it with this one.
+        if !saveFailed, saved > 0 {
+            Notifier.show(saved == 1 ? "1 screenshot saved" : "\(saved) screenshots saved",
                           Screenshot.saveFolder().path, duration: 3)
+        } else if !saveFailed, copied > 0 {
+            Notifier.show("Screenshot copied", "The last one is on the clipboard.", duration: 2)
         }
-        taken = 0
+        resetTally()
     }
+
+    private func resetTally() { taken = 0; saved = 0; copied = 0; saveFailed = false }
 
     /// Counts down, then grabs the whole display. The only way to photograph
     /// a menu, a hover state, or anything else that closes the moment you
@@ -125,7 +132,8 @@ final class ScreenshotOverlay {
         guard !busy else { return }
         busy = true
         let seconds = 5
-        windows.forEach { $0.alphaValue = 0 }
+        // Invisible isn't enough: clicks have to reach the menu underneath.
+        windows.forEach { $0.alphaValue = 0; $0.ignoresMouseEvents = true }
         Task { @MainActor in
             for remaining in stride(from: seconds, to: 0, by: -1) {
                 Notifier.show("Capturing in \(remaining)…",
@@ -134,7 +142,7 @@ final class ScreenshotOverlay {
                 guard isOpen else { busy = false; return }
             }
             busy = false
-            captureWholeDisplay()
+            captureWholeDisplay()   // finish() makes the overlay clickable again
         }
     }
 
@@ -171,7 +179,7 @@ final class ScreenshotOverlay {
         }
         if mode == .record {
             let format: ScreenRecorder.Format = Prefs.shared.recordFormat == "gif" ? .gif : .mp4
-            taken = 0
+            resetTally()
             close()
             ScreenRecorder.shared.start(rect: rect, format: format)
             return
@@ -232,10 +240,13 @@ final class ScreenshotOverlay {
                     Notifier.show("Text copied", first, duration: 3)
                 }
             case .image, .pin:
-                Screenshot.deliver(image, to: .init(toFile: Prefs.shared.screenshotToFile,
-                                                    toClipboard: Prefs.shared.screenshotToClipboard))
+                let toFile = Prefs.shared.screenshotToFile, toClipboard = Prefs.shared.screenshotToClipboard
+                let url = Screenshot.deliver(image, to: .init(toFile: toFile, toClipboard: toClipboard))
+                if url != nil { saved += 1 }
+                if toFile, url == nil { saveFailed = true }
+                if toClipboard { copied += 1 }
                 if mode == .pin { PinnedShot.show(image, near: `where`()) }
-                taken += 1
+                if url != nil || toClipboard || mode == .pin { taken += 1 }
             case .annotate:
                 busy = false
                 Annotator.show(image)
@@ -260,7 +271,13 @@ final class ScreenshotOverlay {
     private func finish() {
         busy = false
         if Prefs.shared.screenshotBurst && isOpen {
-            windows.forEach { $0.alphaValue = 1; $0.reset() }
+            windows.forEach { $0.alphaValue = 1; $0.ignoresMouseEvents = false; $0.reset() }
+            // The delayed capture hands the keyboard to another app; Esc has to
+            // work again now that the overlay is back.
+            if !NSApp.isActive {
+                NSApp.activate(ignoringOtherApps: true)
+                windows.first?.makeKey()
+            }
             updateHint()
         } else {
             close()
@@ -341,7 +358,11 @@ private final class SelectionView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        current = convert(event.locationInWindow, from: nil)
+        // The drag keeps reporting past the edge of this display; the
+        // selection stops there.
+        let p = convert(event.locationInWindow, from: nil)
+        current = NSPoint(x: min(bounds.maxX, max(bounds.minX, p.x)),
+                          y: min(bounds.maxY, max(bounds.minY, p.y)))
         needsDisplay = true
     }
 

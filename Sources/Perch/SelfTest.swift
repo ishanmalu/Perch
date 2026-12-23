@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SwiftUI
 
 /// `Perch --selftest` runs the safety-critical checks and exits non-zero on
 /// failure. XCTest isn't available with Command Line Tools alone, so the checks
@@ -15,6 +16,7 @@ enum SelfTest {
     /// against Activity Monitor without building any UI first.
     static func probeStats() -> Never {
         SystemMonitor.shared.start()
+        SystemMonitor.shared.setVisible(true, viewer: "probe")   // nothing samples without a viewer
         HardwareStats.shared.start()
         ProcessMonitor.shared.start()
         RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -46,7 +48,7 @@ enum SelfTest {
         }
         let total = groups.reduce(0.0) { $0 + $1.cpu }
         print(String(format: "\n  sum of groups: %.1f%%   system-wide: %.1f%%",
-                     total, SystemMonitor.shared.snapshot.cpuUsed))
+                     total, SystemMonitor.shared.snapshot.cpuUsed * Double(ProcessInfo.processInfo.activeProcessorCount)))
         exit(0)
     }
 
@@ -70,7 +72,41 @@ enum SelfTest {
     static func run() -> Never {
         print("Perch self-test\n")
 
-        print("PathGuard — refuses broad or sensitive locations")
+        print("\nWindows and screens")
+        let full = CGRect(x: 0, y: 25, width: 1440, height: 875)
+        let twinWindows: [(id: CGWindowID, title: String, frame: CGRect?)] = [(1, "A", full), (2, "B", full), (3, "C", nil)]
+        expect(AXWindow.bestMatch(twinWindows, title: "B", frame: full) == 2, "same-size windows are told apart by title")
+        expect(AXWindow.bestMatch(twinWindows, title: "", frame: full) == 1, "frame alone when there is no title")
+        expect(AXWindow.bestMatch(twinWindows, title: "C", frame: nil) == 3, "title alone when there is no frame")
+        expect(WindowManager.isPlacement(full.offsetBy(dx: 3, dy: 0), target: full, landed: nil), "a window Perch placed keeps its undo")
+        expect(!WindowManager.isPlacement(full.offsetBy(dx: 60, dy: 0), target: full, landed: full), "one moved since gets a new undo")
+        expect(WindowSwitcher.holdModifier(for: .init(keyCode: 48, modifiers: NSEvent.ModifierFlags([.control, .shift]).rawValue), fallback: .option) == .control, "hold follows the shortcut")
+        expect(WindowSwitcher.holdModifier(for: .init(keyCode: 105, modifiers: 0), fallback: .option) == nil, "a bare key can't be held")
+        let places = [1, 0, 2].map { Workspace.Placement(bundleID: "a", appName: "A", index: $0, pane: Pane(0, 0, 1, 1), display: nil) }
+        expect(Workspaces.split(places, windows: 2).ready.map(\.index) == [0, 1] && Workspaces.split(places, windows: 2).missing.map(\.index) == [2], "front windows are placed, the rest wait")
+        let twinA = DisplayKey(vendor: 1, model: 2, serial: 0, uuid: "A"), twinB = DisplayKey(vendor: 1, model: 2, serial: 0, uuid: "B")
+        let oldTwin = DisplayKey(vendor: 1, model: 2, serial: 0)
+        expect(DisplayKey.resolve([twinB, twinA], among: [(10, twinA), (11, twinB)]) == [11, 10], "identical monitors keep their own setup")
+        expect(DisplayKey.resolve([oldTwin, oldTwin], among: [(10, twinA), (11, twinB)]) == [10, 11], "older presets still get one each")
+        expect(DisplayKey.sameDesk([oldTwin, oldTwin], [twinA, twinB]) && !DisplayKey.sameDesk([oldTwin], [twinA, twinB]), "a pair is not the same desk as one")
+        let leftScr = CGRect(x: 0, y: 0, width: 1000, height: 800), rightScr = CGRect(x: 1000, y: 0, width: 1000, height: 800)
+        expect(Screenshot.largestOverlap([leftScr, rightScr], with: CGRect(x: 990, y: 10, width: 500, height: 300)) == 1, "a sliver doesn't pick the display")
+        expect(Screenshot.largestOverlap([leftScr, rightScr], with: CGRect(x: 5000, y: 0, width: 10, height: 10)) == nil, "off every display")
+        expect(PinnedShot.origin(for: NSSize(width: 800, height: 640), beside: leftScr, in: leftScr) == NSPoint(x: 12, y: 0), "a pinned full-screen shot stays on screen")
+        expect(ScreenRecorder.needsHEVC(width: 5120, height: 2880) && !ScreenRecorder.needsHEVC(width: 3840, height: 2160), "5K records as HEVC")
+
+        print("\nNight mode schedule")
+        expect(NightMode.isWithin(minute: 23 * 60, from: 1200, to: 420) && !NightMode.isWithin(minute: 720, from: 1200, to: 420), "a window past midnight")
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let tenPM = utc.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 22))!
+        expect(NightMode.nextChange(after: tenPM, from: 1200, to: 420, calendar: utc) == utc.date(from: DateComponents(year: 2026, month: 1, day: 2, hour: 7)), "a manual flip lasts until morning")
+
+        print("\nInput cleaning")
+        typealias M = InputCleaner.Mode
+        expect(M.keyboard.swallows(10) && M.keyboard.swallows(14, isMediaKey: true) && !M.keyboard.swallows(14), "keys and media keys are blocked")
+        expect(!M.trackpad.swallows(10) && !M.trackpad.swallows(14, isMediaKey: true) && M.trackpad.swallows(5) && M.trackpad.swallows(29), "trackpad mode leaves the keyboard alone")
+
+        print("\nPathGuard — refuses broad or sensitive locations")
         for path in ["/", "/System", "/Users", "/Library", "/etc", "/Volumes",
                      "~", "~/Documents", "~/Desktop", "~/.ssh", "~/Library",
                      "~/Library/Caches/../../../../System", "/private/var/db", "relative/path"] {
@@ -92,11 +128,11 @@ enum SelfTest {
                        "xoxb-123-456-abcdef",
                        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc",
                        "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"] {
-            expect(ClipboardStore.looksSecret(secret), "flags \(secret.prefix(14))…")
+            expect(ClipCapture.looksSecret(secret), "flags \(secret.prefix(14))…")
         }
         for ordinary in ["hello world", "https://example.com/page", "#FF8800", "let x = 1",
                          "AKIA is an AWS key prefix, worth knowing"] {
-            expect(!ClipboardStore.looksSecret(ordinary), "leaves alone: \(ordinary.prefix(24))")
+            expect(!ClipCapture.looksSecret(ordinary), "leaves alone: \(ordinary.prefix(24))")
         }
 
         print("\nLayouts — panes stay on screen")
@@ -342,16 +378,23 @@ enum SelfTest {
         expect(U.isPlausibleBundleID("com.acme.Notes"), "a normal id is accepted")
 
         print("\nClipboard history paths are contained")
-        expect(ClipboardStore.isValidImageName("0123456789abcdef01234567.png"), "a hash name is accepted")
-        expect(!ClipboardStore.isValidImageName("../../../../Desktop"), "a path is refused")
-        expect(!ClipboardStore.isValidImageName("../0123456789abcdef0123.png"), "a traversal name is refused")
+        expect(ClipFiles.isValidName("0123456789abcdef01234567.png", "png"), "a hash name is accepted")
+        expect(!ClipFiles.isValidName("../../../../Desktop", "png"), "a path is refused")
+        expect(!ClipFiles.isValidName("../0123456789abcdef0123.png", "png"), "a traversal name is refused")
         let split = ClipItem(kind: .file, text: "/a/x\nUsers/v/.ssh/id_rsa", date: Date(), hash: "h",
                              filePaths: ["/a/x\nUsers/v/.ssh/id_rsa"])
         expect(ClipboardStore.pastePaths(split) == ["/a/x\nUsers/v/.ssh/id_rsa"], "a newline in a name stays one file")
         let legacy = ClipItem(kind: .file, text: "/a/x\nUsers/v/.ssh/id_rsa", date: Date(), hash: "h")
         expect(ClipboardStore.pastePaths(legacy) == ["/a/x"], "old entries drop relative pieces")
 
+        clipboardChecks()
+        MainActor.assumeIsolated { systemChecks() }
+
         print("\nSnippets")
+        expect(SnippetStore.freeTrigger(in: []) == ";clip1", "the first saved clip is ;clip1")
+        expect(SnippetStore.freeTrigger(in: [Snippet(trigger: ";clip1", text: "")]) == ";clip2", "a used name is skipped")
+        expect(SnippetStore.freeTrigger(in: [Snippet(trigger: ";clip12", text: "")]) == ";clip2",
+               "a name that starts another trigger is skipped")
         let snips = [Snippet(trigger: ";sig", text: "A"), Snippet(trigger: ";sig2", text: "B")]
         expect(SnippetStore.match("hello ;sig", in: snips)?.text == "A", "trigger at the end expands")
         expect(SnippetStore.match("hello ;sig2", in: snips)?.text == "B", "longest trigger wins")
@@ -472,4 +515,383 @@ enum SelfTest {
         failures.forEach { print("  - \($0)") }
         exit(failures.isEmpty ? 0 : 1)
     }
+
+    // MARK: - Clipboard
+
+    private static func clipboardChecks() {
+        func clip(_ text: String, _ kind: ClipItem.Kind = .text, age: TimeInterval = 0, pinned: Bool = false) -> ClipItem {
+            ClipItem(kind: kind, text: text, date: Date(timeIntervalSince1970: 1_000_000 - age),
+                     pinned: pinned, hash: ClipFiles.digest(text))
+        }
+
+        print("\nClipboard history survives damage")
+        let good = #"{"id":"6F1B0E1C-0000-4000-8000-000000000001","kind":"text","text":"a","date":0,"pinned":true,"hash":"h"}"#
+        let odd = #"{"id":"6F1B0E1C-0000-4000-8000-000000000002","kind":"hologram","text":"b","date":0,"pinned":false,"hash":"i"}"#
+        let mixed = ClipFiles.decode(Data("[\(good),\(odd),42]".utf8))
+        expect(mixed?.items.map(\.text) == ["a"] && mixed?.skipped == 2, "unreadable entries are skipped, the rest load")
+        expect(mixed?.items.first?.pinned == true, "history from before this version still loads")
+        expect(ClipFiles.decode(Data("{".utf8)) == nil, "a damaged file is reported, not treated as empty")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-selftest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let files = ClipFiles(dir: dir)
+        try? Data("[\(good),\(odd)]".utf8).write(to: dir.appendingPathComponent("clipboard.json"))
+        expect(files.load().count == 1, "a partly readable file loads what it can")
+        expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("clipboard-unreadable.json").path),
+               "the original is kept when something could not be read")
+
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 30, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        if let png = rep?.representation(using: .png, properties: [:]), let tiff = rep?.tiffRepresentation {
+            let image = files.storeImage(png, isPNG: true)
+            let stored = image.flatMap { files.imageURL($0) }.flatMap { try? Data(contentsOf: $0) }
+            expect(image?.pixelWidth == 30 && image?.pixelHeight == 20, "an image's size is recorded")
+            expect(stored == png, "a PNG is stored untouched")
+            let converted = files.storeImage(tiff, isPNG: false).flatMap { files.imageURL($0) }.flatMap { try? Data(contentsOf: $0) }
+            expect(converted?.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true, "other images are converted to PNG")
+            expect(files.storeImage(Data("not an image".utf8), isPNG: true) == nil, "junk is not stored as an image")
+            if let image, let url = files.imageURL(image) {
+                files.removePayloads(of: [image], unlessUsedBy: [image])
+                expect(FileManager.default.fileExists(atPath: url.path), "a file still in use is kept")
+                files.removePayloads(of: [image], unlessUsedBy: [])
+                expect(!FileManager.default.fileExists(atPath: url.path), "an unused file is removed")
+            }
+        } else { expect(false, "could not build the sample image") }
+        var rich = clip("styled")
+        rich.richFile = files.storeRich(["public.rtf": Data("{\\rtf1}".utf8)], hash: rich.hash)
+        expect(files.rich(rich)["public.rtf"] == Data("{\\rtf1}".utf8), "formatting is kept and read back")
+        rich.richFile = "../../secret.plist"
+        expect(files.rich(rich).isEmpty, "a tampered formatting path is refused")
+
+        print("\nClipboard, from copy to paste")
+        let pb = NSPasteboard.withUniqueName()
+        let store = ClipboardStore(dir: dir.appendingPathComponent("live"), pasteboard: pb)
+        func put(_ data: [(NSPasteboard.PasteboardType, Data)]) {
+            pb.clearContents()
+            let entry = NSPasteboardItem()
+            for (type, d) in data { entry.setData(d, forType: type) }
+            pb.writeObjects([entry])
+        }
+        /// Looks at the clipboard, then waits for the background work to land.
+        func look() {
+            store.poll()
+            store.files.queue.sync {}
+            RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+        }
+        put([(.string, Data("first".utf8)), (.rtf, Data("{\\rtf1 first}".utf8)), (.init("com.apple.webarchive"), Data("big".utf8))])
+        look()
+        expect(store.items.map(\.text) == ["first"], "a copy is recorded")
+        expect(store.items.first.map { Set(store.files.rich($0).keys) } == ["public.rtf"], "formatting is kept, web archives are not")
+        put([(.string, Data("second".utf8))]); look()
+        expect(store.items.map(\.text) == ["second", "first"], "the newest copy is on top")
+        store.copy([store.items[1]])
+        expect(pb.string(forType: .string) == "first" && pb.data(forType: .rtf) != nil, "pasting keeps formatting")
+        look()
+        expect(store.items.count == 2 && store.items.first?.text == "first", "pasting doesn't add a copy, and moves it up")
+        store.copy([store.items[0]], style: .plain)
+        expect(pb.data(forType: .rtf) == nil && pb.string(forType: .string) == "first", "plain pasting drops formatting")
+        put([(.string, Data("second".utf8))]); look()
+        put([(.string, Data("first".utf8))]); look()
+        expect(store.items.first?.text == "first" && store.items.count == 2, "copying again after a paste is noticed")
+        put([(.string, Data("hidden".utf8)), (.init("org.nspasteboard.ConcealedType"), Data())]); look()
+        put([(.string, Data("sk-ant-api03-abcdefghijklmnop".utf8))]); look()
+        expect(store.items.count == 2, "private copies and keys are not recorded")
+        put([(.string, Data(repeating: 65, count: ClipCapture.maxTextBytes + 1))]); look()
+        expect(store.items.count == 2, "an enormous copy is left out")
+        store.togglePin([store.items[1]])
+        store.clearAll(keepPinned: true)
+        expect(store.items.map(\.text) == ["second"] && store.removed.count == 1, "clearing keeps pinned clips")
+        store.undoRemove()
+        expect(store.items.map(\.text) == ["second", "first"] && store.removed.isEmpty, "clearing can be undone")
+        store.edit(store.items[1], text: "changed")
+        expect(store.items.contains { $0.text == "changed" && $0.richFile == nil }, "editing drops formatting that no longer fits")
+        store.flush()
+        let again = ClipboardStore(dir: dir.appendingPathComponent("live"), pasteboard: pb)
+        expect(Set(again.items.map(\.text)) == ["second", "changed"], "history is there after a restart")
+        pb.releaseGlobally()
+
+        print("\nClipboard limits")
+        let many = (0..<30).map { clip("n\($0)", age: Double($0)) } + [clip("pin", age: 999, pinned: true)]
+        let trimmed = ClipboardStore.trimmed(many.shuffled(), limit: 20)
+        expect(trimmed.kept.count == 21 && trimmed.kept.first?.text == "pin", "pins come first and don't count")
+        expect(trimmed.kept[1].text == "n0" && trimmed.kept.last?.text == "n19", "the newest are kept, in order")
+        expect(Set(trimmed.dropped.map(\.text)) == Set((20..<30).map { "n\($0)" }), "the oldest are dropped")
+
+        print("\nClipboard respects privacy markers")
+        for type in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",
+                     "org.nspasteboard.AutoGeneratedType", "com.agilebits.onepassword"] {
+            expect(ClipCapture.isPrivate(["public.utf8-plain-text", type]), "skips \(type)")
+        }
+        expect(!ClipCapture.isPrivate(["public.utf8-plain-text", "public.html"]), "an ordinary copy is kept")
+        expect(ClipCapture.isIgnored(recentApps: ["a", "vault"], source: nil, ignored: ["vault"]),
+               "an ignored app counts even if another app is in front by now")
+        expect(ClipCapture.isIgnored(recentApps: ["a"], source: "vault", ignored: ["vault"]), "a declared source counts")
+        expect(!ClipCapture.isIgnored(recentApps: ["a"], source: nil, ignored: ["vault"]), "other apps are recorded")
+
+        expect(ClipCapture.containsSecret("Your token is\nghp_0123456789abcdefghijklmnopqrstuvwxyz ok"), "a key inside a screenshot is spotted")
+        expect(!ClipCapture.containsSecret("Invoice total 42"), "ordinary words in a screenshot are kept")
+
+        print("\nSettings search")
+        expect(SettingsEntry.matching("caffeine").first?.title == "Keep awake", "other names for a setting work")
+        expect(SettingsEntry.matching("CLIP HIST").first?.tab == .clipboard, "part words in any case work")
+        expect(SettingsEntry.matching("battery").first?.tab == .battery, "matches in the name come first")
+        expect(SettingsEntry.matching("  ").isEmpty && SettingsEntry.matching("zzz").isEmpty, "no match finds nothing")
+        expect(Set(SettingsEntry.all.map(\.tab)) == Set(SettingsTab.allCases), "every page can be found")
+        expect(Set(SettingsEntry.all.map(\.id)).count == SettingsEntry.all.count, "no setting is listed twice")
+
+        print("\nClipboard kinds")
+        expect(ClipCapture.kind(of: "https://example.com/a?b=c") == .url, "a link")
+        expect(ClipCapture.kind(of: "see https://example.com") == .text, "a sentence with a link is text")
+        expect(ClipCapture.kind(of: "#FF8800") == .color && ClipCapture.kind(of: "#release") == .text, "a colour, not a hashtag")
+        expect(NSColor(clipHex: "#F80") == NSColor(clipHex: "#FF8800"), "short and long hex agree")
+
+        print("\nClipboard search")
+        var shot = clip("Image", .image)
+        shot.imageText = "Invoice total 42"
+        shot.sourceName = "Preview"
+        let hay = ClipSearch.haystack(shot)
+        expect(ClipSearch.matches("total INVOICE", haystack: hay), "words match in any order and case")
+        expect(ClipSearch.matches("preview 42", haystack: hay), "app name and image text both count")
+        expect(!ClipSearch.matches("invoice 43", haystack: hay), "every word has to match")
+        expect(ClipSearch.matches("cafe", haystack: ClipSearch.haystack(clip("Café"))), "accents don't matter")
+
+        let model = ClipboardPanelModel(items: [clip("one"), clip("two"), clip("https://x.y", .url), clip("four")])
+        model.move(by: -1)
+        expect(model.focused?.text == "four", "moving up from the top wraps")
+        model.query = "o"
+        expect(model.visible.map(\.text) == ["one", "two", "four"] && model.focused?.text == "one", "searching selects the first match")
+        model.query = ""
+        model.toggle(model.visible[3]); model.toggle(model.visible[1])
+        expect(model.picked.map(\.text) == ["one", "four", "two"], "clips paste in the order they were picked")
+        expect(ClipboardStore.joined(model.picked) == "one\nfour\ntwo", "several clips join line by line")
+        model.select(model.visible[0]); model.move(by: 1, extending: true); model.move(by: 1, extending: true)
+        expect(model.picked.count == 3, "shift extends the selection")
+        expect(model.neighbour(of: model.picked)?.text == "four", "deleting selects what comes next")
+        model.filter = .links
+        expect(model.visible.map(\.text) == ["https://x.y"], "the links filter shows only links")
+
+        print("\nClipboard changes")
+        typealias T = ClipTransform
+        expect(T.trimmed.apply("  a \n b  ") == "a\nb" && T.trimmed.apply("a") == nil, "extra spaces go; no change, no offer")
+        expect(T.singleLine.apply("a\n  b") == "a b" && T.singleLine.apply("a b") == nil, "lines join")
+        expect(T.prettyJSON.apply(#"{"b":1,"a":[12345678901234567890,{}],"s":"x, {y}"}"#)
+               == "{\n  \"b\": 1,\n  \"a\": [\n    12345678901234567890,\n    {}\n  ],\n  \"s\": \"x, {y}\"\n}",
+               "JSON is laid out without touching keys, numbers or text")
+        expect(T.prettyJSON.apply("{nope") == nil, "broken JSON is left alone")
+        expect(T.cleanLink.apply("https://x.y/p?id=7&utm_source=n&fbclid=z#s") == "https://x.y/p?id=7#s", "tracking goes, the rest stays")
+        expect(T.cleanLink.apply("https://x.y/?utm_medium=a") == "https://x.y/", "an empty query is dropped")
+        expect(T.cleanLink.apply("https://x.y/?q=a%2Bb") == nil, "a clean link is not offered")
+
+        print("\nPermission names follow macOS")
+        expect(SystemSettings.controlPermission(major: 26, minor: 4) == "Accessibility", "macOS 26")
+        expect(SystemSettings.controlPermission(major: 27, minor: 1) == "Device Control and Data Access", "macOS 27.1")
+        expect(SystemSettings.controlPermission(major: 27, minor: 3) == "System & App Protection Override", "macOS 27.3")
+    }
+
+    // MARK: - System, disk, battery and focus
+
+    @MainActor private static func systemChecks() {
+        print("\nPathGuard — refuses folders that hold real data")
+        for path in ["~/Library/Application Support", "~/Library/Keychains", "~/Library/Mobile Documents",
+                     "~/Library/Mobile Documents/com~apple~CloudDocs", "~/Library/Mail", "~/Library/Messages",
+                     "~/Library/Containers", "~/Library/Group Containers", "~/.Trash"] {
+            expect(PathGuard.rejectionReason(for: path) != nil, "rejects \(path)")
+        }
+
+        print("\nDisk clean — plan and migration")
+        do {
+            let caches = DiskTarget(name: "User caches", path: "~/Library/Caches")
+            let brew = DiskTarget(name: "Homebrew", path: "~/Library/Caches/Homebrew")
+            var old = DiskTarget(name: "Old downloads", path: "~/Downloads", enabled: false, olderThanDays: 90)
+            let scan = [(caches, 100), (brew, 40), (old, 7)].map {
+                ScanResult(target: $0.0, size: UInt64($0.1), fileCount: 1, exists: true)
+            }
+            let first = DiskCleaner.plan([caches, brew, old], results: scan)
+            expect(first.bytes == 100 && first.targets.count == 2, "a cache inside another target is counted once")
+            old.enabled = true
+            expect(DiskCleaner.plan([caches, brew, old], results: scan).bytes == 107,
+                   "a target switched on after the scan is in the total")
+            let archives = DiskTarget(name: "Xcode archives", path: DiskTarget.archivesPath, builtin: true)
+            let trash = DiskTarget(name: "Trash", path: "~/.Trash", builtin: true)
+            let moved = DiskTarget.migrated([archives, trash, brew, old])
+            expect(moved.map(\.enabled) == [false, true, true], "migration turns off archives, drops Trash, keeps the rest")
+            expect(DiskTarget.defaults.first { $0.path == DiskTarget.archivesPath }?.enabled == false,
+                   "Xcode archives are off by default")
+        }
+
+        print("\nSystem figures")
+        expect(SystemMonitor.counterDelta(from: 4_294_000_000, to: 1_000_000) == 1_967_296, "a counter wrap is a small step")
+        expect(SystemMonitor.counterDelta(from: 50_000_000, to: 1_000) == 1_000, "a recreated interface starts from zero")
+        let net = SystemMonitor.traffic(from: ["en0": (100, 10), "utun3": (3_000_000_000, 9)],
+                                        to: ["en0": (150, 30), "en7": (999, 999)])
+        expect(net.received == 50 && net.sent == 20, "an interface going away or appearing adds no traffic")
+        let disk = HardwareStats.diskTraffic(from: [1: (100, 100), 2: (9_000, 9_000)], to: [1: (160, 130)])
+        expect(disk.read == 60 && disk.write == 30, "ejecting a drive adds no throughput")
+        expect(abs(ProcessMonitor.seconds(ticks: 24_000_000, numer: 125, denom: 3) - 1) < 1e-9,
+               "Apple silicon ticks become seconds")
+        expect(ProcessMonitor.systemCPU(machine: 50, cores: 8, accounted: 150) == 250,
+               "the System row is in percent of one core")
+        expect(SystemMonitor.memory(17_179_869_184).hasPrefix("16 "), "16 GB of RAM reads as 16 GB")
+        expect(SystemMonitor.backgroundFigures(stat: "none", trigger: "cpuBusy", saver: false) == ["cpu"]
+            && SystemMonitor.backgroundFigures(stat: "mem", trigger: "cpuBusy", saver: true) == ["cpu"]
+            && SystemMonitor.backgroundFigures(stat: "bat", trigger: "manual", saver: false).isEmpty,
+               "the CPU trigger keeps CPU sampled in the background")
+        expect(SpeedTest.isComplete(status: 200, received: 25, expected: 25)
+            && !SpeedTest.isComplete(status: 429, received: 25, expected: 25)
+            && !SpeedTest.isComplete(status: 200, received: 10, expected: 25),
+               "a refused or cut-off speed test gives no speed")
+
+        print("\nKeep awake — triggers")
+        expect(TriggerRule.evaluate(holds: true, active: false, manual: true, suppressed: false, floorTripped: false)
+            == .init(suppressed: false, action: .start), "starts when the condition holds")
+        expect(TriggerRule.evaluate(holds: true, active: false, manual: true, suppressed: true, floorTripped: false)
+            == .init(suppressed: true, action: .none), "stays off after being switched off by hand")
+        expect(TriggerRule.evaluate(holds: false, active: false, manual: true, suppressed: true, floorTripped: false)
+            == .init(suppressed: false, action: .none), "re-arms once the condition lets go")
+        expect(TriggerRule.evaluate(holds: false, active: true, manual: true, suppressed: false, floorTripped: false).action == .none
+            && TriggerRule.evaluate(holds: false, active: true, manual: false, suppressed: false, floorTripped: false).action == .stop,
+               "ends its own session but not a manual one")
+
+        print("\nCharge helper, focus count, next meeting")
+        expect(ChargeControl.isRunning(launchctlPrint: "system/x = {\n\tstate = running\n}")
+            && !ChargeControl.isRunning(launchctlPrint: "system/x = {\n\tstate = not running\n\t\tstate = running\n}"),
+               "helper state is read from launchctl's own line")
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        expect(FocusTimer.count(3, from: noon, on: noon.addingTimeInterval(3600)) == 3
+            && FocusTimer.count(3, from: noon.addingTimeInterval(-86400), on: noon) == 0, "focus blocks reset at midnight")
+        func span(_ from: Double, _ to: Double) -> (start: Date, end: Date) {
+            (noon.addingTimeInterval(from * 60), noon.addingTimeInterval(to * 60))
+        }
+        expect(CalendarPeek.pick([span(-60, 120), span(10, 40)], now: noon) == 1, "a long block doesn't hide the next call")
+        expect(CalendarPeek.pick([span(-2, 30), span(13, 40)], now: noon) == 0, "a call that just started keeps its Join button")
+        expect(CalendarPeek.pick([span(-60, 120), span(90, 120)], now: noon) == 0, "a distant meeting waits its turn")
+        expect(CalendarPeek.pick([], now: noon) == nil, "no events, no meeting")
+    }
+
+    // MARK: - Trying the clipboard window
+
+    #if DEBUG
+    /// `--try-clipboard` opens the real window on made-up clips, types into it
+    /// and checks what happened. It takes the keyboard for about three seconds
+    /// but reaches no other app, and uses neither the clipboard nor the history.
+    @MainActor static func tryClipboard() async {
+        let store = ClipboardStore.shared
+        let panel = ClipboardPanelController.shared
+        RenderMode.demoClips.reversed().forEach(store.insert)
+        panel.open()
+        // Sleeps rather than spinning, so the app handles events as it normally does.
+        func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        func press(_ chars: String, _ code: Int, _ mods: NSEvent.ModifierFlags = []) async {
+            guard let w = NSApp.keyWindow, let e = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: w.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                isARepeat: false, keyCode: UInt16(code)) else { return }
+            NSApp.postEvent(e, atStart: false)
+            await wait(0.12)
+        }
+        let model = panel.model
+        await wait(0.6)
+        expect(NSApp.keyWindow is FloatingPanel, "the window takes the keyboard")
+        expect(NSApp.keyWindow?.firstResponder is NSTextView, "the search field is ready to type in")
+        await press("m", 46); await press("e", 14); await press("e", 14)
+        expect(model.query == "mee", "typing searches (got \(model.query))")
+        await press("\u{F702}", 123); await press("x", 7)
+        expect(model.query == "mexe", "the arrow keys move inside the text (got \(model.query))")
+        await press("a", 0, .command); await press("\u{7F}", 51)
+        expect(model.query.isEmpty, "Command-A and Delete clear the search")
+        let first = model.focused?.id
+        await press("\u{F701}", 125)
+        expect(model.focused?.id != first, "the down arrow moves the selection")
+        await press("\u{F701}", 125, .shift)
+        expect(model.selection.count == 2, "Shift and the down arrow select more")
+        await press("\t", 48)
+        expect(model.filter == .pinned && model.visible.count == 1, "Tab changes the filter")
+        await press("\u{19}", 48, .shift)
+        let count = store.items.count
+        await press("\u{F701}", 125); await press("\u{7F}", 51, .command)
+        expect(store.items.count == count - 1, "Command-Delete removes a clip")
+        await press("z", 6, .command)
+        expect(store.items.count == count, "Command-Z brings it back")
+        await press("e", 14, .command)
+        expect(model.draft != nil, "Command-E edits")
+        await press("\u{1B}", 53)
+        expect(model.draft == nil && panel.isOpen, "Escape leaves editing, not the window")
+        await wait(0.2)
+        await press("p", 35)
+        expect(model.query == "p", "typing searches again after an edit (got \(model.query))")
+        await press("\u{1B}", 53)
+        expect(!panel.isOpen, "Escape closes the window")
+        print(failures.isEmpty ? "All checks passed." : "\(failures.count) failed")
+        try? FileManager.default.removeItem(at: store.files.dir)
+        exit(failures.isEmpty ? 0 : 1)
+    }
+
+    /// `--try-settings <png>` types into the search field in the real Settings
+    /// window, checks which page opens, and saves a picture of the result.
+    /// Opens the panel from a real menu bar item and checks that its readings
+    /// stop once it closes.
+    @MainActor static func tryPanel() async {
+        func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        func cpu() -> Double { Double(clock()) / Double(CLOCKS_PER_SEC) }
+        let item = NSStatusBar.system.statusItem(withLength: 24)
+        let popover = PanelPopover()
+        await wait(0.5)
+        for metric in [SystemMetric.cpu, .sound] {
+            let panel = NSHostingController(rootView: MainPanelView(onOpenSettings: {}, onQuit: {}, initialTab: .system, initialMetric: metric))
+            panel.sizingOptions = [.preferredContentSize]
+            popover.contentViewController = panel
+            guard let button = item.button else { break }
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            await wait(2)
+            expect(HardwareStats.shared.isRunning && ProcessMonitor.shared.isRunning, "\(metric): readings run while the panel is open")
+            popover.performClose(nil)
+            await wait(1)
+            expect(!popover.isShown, "\(metric): the panel closes")
+            expect(!HardwareStats.shared.isRunning && !ProcessMonitor.shared.isRunning && !AudioControl.shared.isRunning,
+                   "\(metric): readings stop when the panel closes")
+            let start = cpu(); await wait(4)
+            print("\(metric): \(String(format: "%.1f", (cpu() - start) / 4 * 100))% of a core after closing")
+        }
+        let done = Prefs.shared.onboardingDone
+        for round in 1...2 {
+            OnboardingWindow.shared.show()
+            await wait(0.7)
+            expect(Permissions.shared.isWatching, "welcome window \(round): watches permissions while open")
+            OnboardingWindow.shared.close()
+            await wait(0.7)
+            expect(!Permissions.shared.isWatching, "welcome window \(round): stops watching once closed")
+        }
+        Prefs.shared.onboardingDone = done
+        print(failures.isEmpty ? "All checks passed." : "\(failures.count) failed")
+        exit(failures.isEmpty ? 0 : 1)
+    }
+
+    @MainActor static func trySettings(picture: String) async {
+        let before = Prefs.shared.settingsTab
+        SettingsWindow.shared.show(tab: .general)
+        func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        func field(_ v: NSView?) -> NSSearchField? {
+            guard let v else { return nil }
+            return v as? NSSearchField ?? v.subviews.lazy.compactMap(field).first
+        }
+        await wait(1)
+        let window = NSApp.windows.first { $0.title == "Perch Settings" || $0.identifier?.rawValue.contains("Settings") == true || $0.isKeyWindow }
+        let frameView = window?.contentView?.superview
+        let search = field(frameView)
+        expect(search != nil, "Settings has a search field")
+        if let window, let search {
+            window.makeFirstResponder(search)
+            (window.firstResponder as? NSTextView)?.insertText("caffeine", replacementRange: NSRange(location: NSNotFound, length: 0))
+            await wait(0.8)
+            expect(Prefs.shared.settingsTab == SettingsTab.windows.rawValue, "searching opens the page (got \(Prefs.shared.settingsTab))")
+        }
+        if let v = frameView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: picture))
+        }
+        Prefs.shared.settingsTab = before
+        print(failures.isEmpty ? "All checks passed." : "\(failures.count) failed")
+        exit(failures.isEmpty ? 0 : 1)
+    }
+    #endif
 }

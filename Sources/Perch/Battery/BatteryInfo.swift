@@ -20,6 +20,16 @@ struct BatteryInfo: Equatable {
     /// macOS's verdict: "Normal" or "Service Recommended".
     var condition: String
 
+    /// Whether this Mac has a battery at all. Asked once: `read()` can run
+    /// system_profiler, which is far too slow for deciding which tabs to show.
+    static let isPresent: Bool = {
+        let entry = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard entry != 0 else { return false }
+        defer { IOObjectRelease(entry) }
+        let installed = IORegistryEntryCreateCFProperty(entry, "BatteryInstalled" as CFString, kCFAllocatorDefault, 0)
+        return installed?.takeRetainedValue() as? Bool ?? true
+    }()
+
     /// Live readings come straight from the battery's registry entry; the
     /// health figure comes from macOS (see `SystemHealth`), because the raw
     /// capacities swing with temperature and charge and undershoot what

@@ -8,15 +8,27 @@ struct DisplayKey: Codable, Hashable {
     var vendor: UInt32
     var model: UInt32
     var serial: UInt32
+    /// Only set when an identical monitor is connected too. Many report no
+    /// serial, and a pair of them would otherwise be the same display to us.
+    var uuid: String?
 
-    init(vendor: UInt32, model: UInt32, serial: UInt32) {
-        self.vendor = vendor; self.model = model; self.serial = serial
+    init(vendor: UInt32, model: UInt32, serial: UInt32, uuid: String? = nil) {
+        self.vendor = vendor; self.model = model; self.serial = serial; self.uuid = uuid
     }
 
     init(_ id: CGDirectDisplayID) {
-        self.init(vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id),
-                  serial: CGDisplaySerialNumber(id))
+        func plain(_ d: CGDirectDisplayID) -> DisplayKey {
+            DisplayKey(vendor: CGDisplayVendorNumber(d), model: CGDisplayModelNumber(d), serial: CGDisplaySerialNumber(d))
+        }
+        self = plain(id)
+        let twins = NSScreen.screens.compactMap(\.displayID).filter { plain($0) == self }
+        if twins.count > 1, let u = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() {
+            uuid = CFUUIDCreateString(nil, u) as String?
+        }
     }
+
+    /// The same make and model, whichever of two identical monitors it is.
+    private var plain: DisplayKey { DisplayKey(vendor: vendor, model: model, serial: serial) }
 
     /// The connected set of displays, order-independent — what decides which
     /// preset or workspace matches "this desk".
@@ -24,8 +36,38 @@ struct DisplayKey: Codable, Hashable {
         Set(NSScreen.screens.compactMap(\.displayID).map(DisplayKey.init))
     }
 
-    static func id(for key: DisplayKey) -> CGDirectDisplayID? {
-        NSScreen.screens.compactMap(\.displayID).first { DisplayKey($0) == key }
+    static func id(for key: DisplayKey) -> CGDirectDisplayID? { ids(for: [key])[0] }
+
+    static func screen(for key: DisplayKey) -> NSScreen? {
+        id(for: key).flatMap { id in NSScreen.screens.first { $0.displayID == id } }
+    }
+
+    static func ids(for keys: [DisplayKey]) -> [CGDirectDisplayID?] {
+        resolve(keys, among: NSScreen.screens.compactMap(\.displayID).map { ($0, DisplayKey($0)) })
+    }
+
+    /// Pure, self-tested. Exact matches first; what's left takes an unclaimed
+    /// monitor of the same model, so a pair saved before `uuid` existed, or
+    /// plugged into swapped ports, still gets one setup each.
+    static func resolve(_ keys: [DisplayKey], among connected: [(id: CGDirectDisplayID, key: DisplayKey)])
+        -> [CGDirectDisplayID?] {
+        var free = connected
+        var result = [CGDirectDisplayID?](repeating: nil, count: keys.count)
+        func claim(_ matches: (DisplayKey, DisplayKey) -> Bool) {
+            for i in keys.indices where result[i] == nil {
+                guard let j = free.firstIndex(where: { matches($0.key, keys[i]) }) else { continue }
+                result[i] = free.remove(at: j).id
+            }
+        }
+        claim { $0 == $1 }
+        claim { $0.plain == $1.plain }
+        return result
+    }
+
+    /// Pure, self-tested: the same monitors, counting identical ones.
+    static func sameDesk(_ a: [DisplayKey], _ b: [DisplayKey]) -> Bool {
+        func tally(_ keys: [DisplayKey]) -> [DisplayKey: Int] { Dictionary(keys.map { ($0.plain, 1) }, uniquingKeysWith: +) }
+        return tally(a) == tally(b)
     }
 }
 
@@ -47,12 +89,10 @@ struct DisplayPreset: Codable, Identifiable, Equatable {
     /// Apply automatically when exactly this set of displays connects.
     var autoApply = false
 
-    var keys: Set<DisplayKey> { Set(entries.map(\.key)) }
-
     /// Pure, so the matching rule can be checked without hardware: a preset
     /// fits only when the same displays are connected, no more and no fewer.
     static func autoMatch(_ presets: [DisplayPreset], connected: Set<DisplayKey>) -> DisplayPreset? {
-        presets.first { $0.autoApply && $0.keys == connected }
+        presets.first { $0.autoApply && DisplayKey.sameDesk($0.entries.map(\.key), Array(connected)) }
     }
 }
 
@@ -99,14 +139,15 @@ final class DisplayPresets: ObservableObject {
 
     func apply(_ preset: DisplayPreset, quiet: Bool = false) {
         var missing = 0
-        for e in preset.entries {
-            guard let id = DisplayKey.id(for: e.key) else { missing += 1; continue }
+        let ids = DisplayKey.ids(for: preset.entries.map(\.key))
+        for (e, id) in zip(preset.entries, ids) {
+            guard let id else { missing += 1; continue }
             if let mode = e.mode { DisplayModeController.shared.applyWithoutConfirm(mode, to: id) }
             BrightnessController.shared.setLevel(e.brightness, for: id)
         }
         // Arrangement last: a mode change resizes the display, which would
         // otherwise shift the origins we are about to set.
-        let placements = preset.entries.compactMap { e in DisplayKey.id(for: e.key).map { ($0, e.origin) } }
+        let placements = zip(preset.entries, ids).compactMap { e, id in id.map { ($0, e.origin) } }
         if placements.count > 1 { DisplayArrangement.setOrigins(placements) }
         BrightnessController.shared.refresh()
         if !quiet || missing > 0 {
