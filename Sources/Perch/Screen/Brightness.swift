@@ -43,7 +43,22 @@ final class BrightnessController: ObservableObject {
         refresh()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
+            self?.syncOverlays()
             self?.refresh()
+        }
+    }
+
+    /// Displays come, go and change size under a dimming overlay. One left
+    /// behind by an unplugged monitor lands on a remaining screen, where no
+    /// slider can reach it. The dim amount is kept, so a monitor that drops
+    /// out for a moment (sleep, a loose cable) comes back as it was.
+    private func syncOverlays() {
+        let live = Set(NSScreen.screens.compactMap(\.displayID))
+        for id in Array(overlays.keys) where !live.contains(id) {
+            overlays.removeValue(forKey: id)?.close()
+        }
+        for (id, amount) in dimAmount where amount > 0 && live.contains(id) {
+            setOverlayDim(amount, for: id)
         }
     }
 
@@ -52,6 +67,11 @@ final class BrightnessController: ObservableObject {
         for screen in NSScreen.screens {
             guard let id = screen.displayID else { continue }
             let builtin = CGDisplayIsBuiltin(id) != 0
+            // A monitor that started answering DDC after it was dimmed in
+            // software: hand the same level to its backlight.
+            if !builtin, let dim = dimAmount[id], dim > 0, DDC.shared.supports(id) {
+                setLevel(1 - dim, for: id)
+            }
             list.append(Display(id: id, name: screen.localizedName, isBuiltin: builtin,
                                 level: level(for: id), hardware: !builtin && DDC.shared.supports(id)))
         }

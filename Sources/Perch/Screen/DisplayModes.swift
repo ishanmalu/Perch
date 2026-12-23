@@ -8,9 +8,10 @@ import Combine
 /// HiDPI ("looks like") variants and only lists raw pixel modes, which is why
 /// System Settings and the plain API disagree about what a display can do.
 ///
-/// A switch is applied permanently and then has to be confirmed within
-/// `confirmSeconds`, otherwise it reverts — a mode the panel claims but can't
-/// actually show would otherwise leave the user staring at a black screen.
+/// A switch is applied for this login session only and has to be confirmed
+/// within `confirmSeconds`, otherwise it reverts — a mode the panel claims but
+/// can't actually show would otherwise leave the user staring at a black
+/// screen. Only Keep makes it permanent, so restarting also gets them out.
 final class DisplayModeController: ObservableObject {
     static let shared = DisplayModeController()
     static let confirmSeconds = 15
@@ -168,7 +169,7 @@ final class DisplayModeController: ObservableObject {
     func applyWithoutConfirm(_ target: Mode, to id: CGDirectDisplayID) -> Bool {
         guard let d = displays.first(where: { $0.id == id }) else { return false }
         guard target != d.current else { return true }
-        guard let mode = cgModes[id]?[target], set(mode, on: id) else { return false }
+        guard let mode = cgModes[id]?[target], set(mode, on: id, .permanently) else { return false }
         refresh()
         return true
     }
@@ -176,7 +177,7 @@ final class DisplayModeController: ObservableObject {
     private func apply(_ target: Mode, to d: Display) {
         guard target != d.current, let mode = cgModes[d.id]?[target] else { return }
         let previous = CGDisplayCopyDisplayMode(d.id)
-        guard set(mode, on: d.id) else {
+        guard set(mode, on: d.id, .forSession) else {
             Notifier.show("Couldn't switch \(d.name)", "macOS refused that mode.")
             return
         }
@@ -184,22 +185,24 @@ final class DisplayModeController: ObservableObject {
         // Let the display settle before asking, or the alert lands mid-flash.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self else { return }
-            if !self.confirmKeep(d.name), let previous {
-                self.set(previous, on: d.id)
-                self.refresh()
+            if self.confirmKeep(d.name) {
+                self.set(mode, on: d.id, .permanently)
+            } else if let previous {
+                self.set(previous, on: d.id, .permanently)
             }
+            self.refresh()
         }
     }
 
     @discardableResult
-    private func set(_ mode: CGDisplayMode, on id: CGDirectDisplayID) -> Bool {
+    private func set(_ mode: CGDisplayMode, on id: CGDirectDisplayID, _ scope: CGConfigureOption) -> Bool {
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success else { return false }
         guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success else {
             CGCancelDisplayConfiguration(config)
             return false
         }
-        return CGCompleteDisplayConfiguration(config, .permanently) == .success
+        return CGCompleteDisplayConfiguration(config, scope) == .success
     }
 
     /// "Keep this display mode?" with a countdown that reverts on its own.

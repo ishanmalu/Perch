@@ -99,6 +99,11 @@ enum KeyNames {
         UInt32(kVK_ANSI_Grave): "`", UInt32(kVK_ANSI_Equal): "=", UInt32(kVK_ANSI_Minus): "-",
         UInt32(kVK_ANSI_LeftBracket): "[", UInt32(kVK_ANSI_RightBracket): "]",
     ]
+    /// The key that types `character` in the current layout, letters only.
+    static func code(for character: String) -> UInt32? {
+        (0..<50).first { map[$0] == nil && name(for: $0) == character.uppercased() }
+    }
+
     static func name(for code: UInt32) -> String {
         if let n = map[code] { return n }
         // Ask the current keyboard layout what this key produces.

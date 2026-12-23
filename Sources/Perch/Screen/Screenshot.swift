@@ -31,15 +31,11 @@ enum Screenshot {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
                 false, onScreenWindowsOnly: true)
-            // Capture the display the selection starts on, then crop; a filter
-            // cannot express an arbitrary rectangle on its own.
-            guard let display = content.displays.first(where: {
-                CGRect(x: 0, y: 0, width: $0.width, height: $0.height)
-                    .offsetBy(dx: displayOrigin($0).x, dy: displayOrigin($0).y)
-                    .intersects(rect)
-            }) ?? content.displays.first else { return nil }
+            // Capture the display most of the selection is on, then crop; a
+            // filter cannot express an arbitrary rectangle on its own.
+            guard let display = display(for: rect, in: content) else { return nil }
 
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let filter = SCContentFilter(display: display, excludingWindows: await chrome(in: content))
             let config = SCStreamConfiguration()
             let scale = backingScale(for: display)
             config.width = Int(CGFloat(display.width) * scale)
@@ -64,6 +60,36 @@ enum Screenshot {
             lastError = error
             return nil
         }
+    }
+
+    static func display(for rect: CGRect, in content: SCShareableContent) -> SCDisplay? {
+        largestOverlap(content.displays.map { CGDisplayBounds($0.displayID) }, with: rect)
+            .map { content.displays[$0] } ?? content.displays.first
+    }
+
+    /// Pure, self-tested: which rectangle holds most of `rect`. Merely touching
+    /// isn't enough: a drag that slips past the edge shared by two displays
+    /// would otherwise capture a sliver of the wrong one.
+    static func largestOverlap(_ rects: [CGRect], with rect: CGRect) -> Int? {
+        func area(_ i: Int) -> CGFloat {
+            let r = rects[i].intersection(rect)
+            return r.isNull ? 0 : r.width * r.height
+        }
+        return rects.indices.filter { area($0) > 0 }.max { area($0) < area($1) }
+    }
+
+    /// Perch's windows that sit over the screen rather than being content:
+    /// software dimming, the XDR layer, the selection overlay, and messages.
+    /// Its panels, Settings and pinned shots stay capturable.
+    @MainActor static func chrome(in content: SCShareableContent) -> [SCWindow] {
+        let shield = Int(CGShieldingWindowLevel())
+        let ids = Set(NSApp.windows.filter { w in
+            // The menu bar item is at the same level as the messages, but it's
+            // an NSWindow subclass.
+            w.windowNumber > 0 && (w.level.rawValue >= shield - 1
+                || (w.level == .statusBar && w.className == "NSWindow"))
+        }.map { CGWindowID($0.windowNumber) })
+        return content.windows.filter { ids.contains($0.windowID) }
     }
 
     /// A window under a point, topmost first, skipping Perch's own overlay.
@@ -99,7 +125,7 @@ enum Screenshot {
             guard let window = content.windows.first(where: { $0.windowID == id }) else { return nil }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()
-            let scale = NSScreen.main?.backingScaleFactor ?? 2
+            let scale = display(for: window.frame, in: content).map(backingScale) ?? 2
             config.width = max(1, Int(window.frame.width * scale))
             config.height = max(1, Int(window.frame.height * scale))
             config.showsCursor = false
@@ -164,11 +190,7 @@ enum Screenshot {
     }
 
     private static func backingScale(for display: SCDisplay) -> CGFloat {
-        let bounds = CGDisplayBounds(display.displayID)
-        let screen = NSScreen.screens.first {
-            $0.frame.origin.x == bounds.minX && $0.frame.width == bounds.width
-        }
-        return screen?.backingScaleFactor ?? 2
+        NSScreen.screens.first { $0.displayID == display.displayID }?.backingScaleFactor ?? 2
     }
 
     /// Writes a PNG and/or puts the image on the pasteboard. Returns the file
@@ -197,7 +219,10 @@ enum Screenshot {
         }
 
         let rep = NSBitmapImageRep(cgImage: image)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            Notifier.show("Could not save the screenshot", "The image couldn't be written as a PNG.")
+            return nil
+        }
         do {
             try png.write(to: url, options: .atomic)
             return url

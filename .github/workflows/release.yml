@@ -134,9 +134,8 @@ jobs:
 
             ### Then
 
-            Grant Accessibility access in System Settings → Privacy & Security →
-            Accessibility for window management, the switcher, and cleaning modes.
-            Press **⌃⌥Space** to open the panel.
+            Press **⌃⌥Space** to open the panel. Perch asks for permission when you
+            use something that needs it.
 
             ### Verify the download
 

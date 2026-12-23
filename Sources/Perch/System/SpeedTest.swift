@@ -54,10 +54,13 @@ final class SpeedTest: ObservableObject {
                 let down = try await self.measureDownload()
                 if Task.isCancelled { return }
                 self.state = .done(down: down, latencyMS: latency)
-            } catch is CancellationError {
-                self.state = .idle
             } catch {
-                self.state = .failed("Could not reach the test server.")
+                // Stopped by the user: cancel() has already reset the state, and
+                // a new run may own it by now.
+                if Task.isCancelled { return }
+                self.state = .failed((error as? URLError)?.code == .badServerResponse
+                    ? "The test server turned the request down. Try again later."
+                    : "Could not reach the test server.")
             }
         }
     }
@@ -78,15 +81,24 @@ final class SpeedTest: ObservableObject {
             throw URLError(.badURL)
         }
         let s = session()
+        defer { s.finishTasksAndInvalidate() }
         var samples: [Double] = []
         for _ in 0..<5 {
             try Task.checkCancellation()
             let started = Date()
-            _ = try await s.data(from: url)
+            let (_, response) = try await s.data(from: url)
+            guard Self.isComplete(status: (response as? HTTPURLResponse)?.statusCode, received: 1, expected: 1)
+            else { throw URLError(.badServerResponse) }
             samples.append(Date().timeIntervalSince(started) * 1000)
         }
         samples.sort()
         return samples[samples.count / 2]
+    }
+
+    /// Pure, self-tested. A refusal page or a cut-off transfer still has bytes
+    /// and a duration, and would turn into a made-up speed.
+    nonisolated static func isComplete(status: Int?, received: Int, expected: Int) -> Bool {
+        status == 200 && received >= expected
     }
 
     private func measureDownload() async throws -> Double {
@@ -185,7 +197,12 @@ private final class DownloadProbe: NSObject, URLSessionDataDelegate, @unchecked 
             c.resume(throwing: error)
             return
         }
-        guard let start, total > 0 else {
+        guard SpeedTest.isComplete(status: (task.response as? HTTPURLResponse)?.statusCode,
+                                   received: total, expected: expected) else {
+            c.resume(throwing: URLError(.badServerResponse))
+            return
+        }
+        guard let start else {
             c.resume(throwing: URLError(.zeroByteResource))
             return
         }

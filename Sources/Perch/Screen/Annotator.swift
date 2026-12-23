@@ -52,7 +52,8 @@ final class Annotator {
 
     private func export(copy: Bool) {
         guard let img = canvas.render() else { return }
-        _ = Screenshot.deliver(img, to: .init(toFile: !copy, toClipboard: copy))
+        let url = Screenshot.deliver(img, to: .init(toFile: !copy, toClipboard: copy))
+        guard copy || url != nil else { return }   // deliver has already said why
         Notifier.show(copy ? "Copied" : "Saved", copy ? nil : Screenshot.saveFolder().path, duration: 2)
         if copy { close() }
     }

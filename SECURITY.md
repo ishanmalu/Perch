@@ -1,20 +1,24 @@
 # Security
 
-Perch is a personal macOS utility, distributed as source and as an ad-hoc-signed
-DMG. It holds capabilities worth scrutinising: it can read window titles, read
+Perch is a personal macOS utility, distributed as source and as a signed DMG
+that Apple has not notarized. It holds capabilities worth scrutinising: it can read window titles, read
 the clipboard, and intercept keyboard and trackpad input.
 
 ## What the app can and cannot do
 
 | Capability | How it is used | Bounded by |
 | --- | --- | --- |
-| Accessibility (AX) | Read window frames, titles, and app names; set frames | Never reads window contents |
-| Screen Recording | Window previews in the Alt-Tab switcher | Optional. Captures a window only while the switcher is on screen; images are held in memory, never written to disk |
-| Event tap | Swallow input during keyboard or trackpad cleaning | Counts events only; key codes are discarded, never stored or logged. In trackpad mode keyboard events pass through untouched so the unlock shortcut can reach Perch |
-| Pasteboard | Record clipboard history | Local file, `0600`; concealed types, ignored apps, and credential-shaped strings are skipped |
+| Window control (called Accessibility before macOS 27) | Read window frames, titles, and app names; set frames; press `⌘V` after you pick a clip; type a snippet | Never reads window contents |
+| Screen Recording | Screenshots, screen recording, and window previews in the Alt-Tab switcher | Optional. Previews are captured only while the switcher is on screen and are never written to disk |
+| Event tap | Swallow keys, media keys and trackpad gestures during cleaning | Counts events only; key codes are discarded, never stored or logged. In trackpad mode keyboard events pass through untouched so the unlock shortcut can reach Perch |
+| Key monitor | Notice snippet triggers, only if you turn snippets on; notice `⌘V` while you paste several clips in turn | The last 48 characters are held in memory and never written. Nothing is seen while macOS has Secure Input on |
+| Pasteboard | Record clipboard history, including text read from copied images on this Mac | Local files, `0600`; private and temporary types, ignored apps, and credential-shaped strings are skipped |
+| Root helper | Hold the battery at your charge limit, only if you turn it on | Installed after an administrator prompt. Does nothing else, and trusts only a settings file owned by you |
 | Filesystem | Measure and clear cache folders | Path guard + `trashItem` only; nothing is unlinked |
 | Private `DisplayServices` | Built-in display brightness | Resolved via `dlsym`; falls back to a software overlay if absent |
-| Network | Update check and speed test, both manual | The update check uses `api.github.com` plus GitHub's asset CDN. The speed test downloads a block of bytes from `speed.cloudflare.com` and only when you press Run — no account, no key, nothing sent about you. Nothing else contacts the network. No analytics, no telemetry |
+| Private `IOAVService` | Monitor controls over DDC | Resolved via `dlsym`; falls back to a software overlay if absent |
+| Private `_AXUIElementGetWindow` | Tell two windows of one app apart | Resolved via `dlsym`; falls back to comparing position and title |
+| Network | Update check and speed test, both manual unless you turn on a daily update check | The update check uses `api.github.com` plus GitHub's asset CDN. The speed test downloads a block of bytes from `speed.cloudflare.com` and only when you press Run — no account, no key, nothing sent about you. Nothing else contacts the network. No analytics, no telemetry |
 
 ## Installing an update in place
 
@@ -41,8 +45,19 @@ all and falls back to revealing the download in Finder.
 Perch runs three system binaries to do it, with fixed paths and no user input
 in their arguments: `hdiutil` to mount the image, `ditto` to copy the bundle
 with its signature intact, and `xattr` to clear the quarantine flag from a
-build it has just verified against its own signing key. Nothing else in Perch
-executes a subprocess.
+build it has just verified against its own signing key.
+
+## Other programs Perch runs
+
+All are part of macOS and run from fixed paths:
+
+| Program | When |
+| --- | --- |
+| `system_profiler` | Reading battery health |
+| `shasum` | Checking a copy of the charge-limit helper |
+| `launchctl print` | Checking that the charge-limit helper is running |
+| `shortcuts` | Running the Focus shortcuts you chose, if any |
+| An administrator shell script | Installing or removing the charge-limit helper, after you enter your password |
 
 ## Deliberate design choices
 
@@ -53,10 +68,8 @@ executes a subprocess.
 - **Disk targets are validated in the model, not the view.** `PathGuard` runs at
   both scan and clean time, so editing `UserDefaults` by hand cannot widen the
   blast radius.
-- **Updates are checked, never applied.** Perch downloads the DMG, verifies it
-  against the checksum published with the release, and reveals it in Finder. It
-  does not replace its own bundle. A utility holding Accessibility and event-tap
-  permissions should not also be able to rewrite itself from the network.
+- **Updates are applied only when you ask**, and only if the new app passes the
+  signature check described above. Nothing installs in the background.
 - **Window previews are captured on demand, not continuously.** Screen Recording
   is only used while the switcher is open, one capture per listed window, and
   the images live in memory for the life of that switcher session. Nothing is
@@ -67,8 +80,8 @@ executes a subprocess.
 
 ## Gatekeeper status
 
-Perch is **ad-hoc signed and not notarized**, which is why a fresh download is
-blocked until you clear the quarantine flag:
+Releases are **signed with the project's own certificate and not notarized**,
+which is why a fresh download is blocked until you clear the quarantine flag:
 
 ```
 $ spctl -a -t exec Perch.app
@@ -77,10 +90,10 @@ $ codesign -dv Perch.app
 TeamIdentifier=not set
 ```
 
-That is the honest state of it: the signature proves the bundle has not been
-altered since it was built, but nothing ties it to a verified developer
-identity, and Apple has not scanned it. Build it yourself if that matters to
-you — `Scripts/make-dmg.sh` takes about a minute and needs no Xcode.
+The signature proves two things: the bundle has not been altered since it was
+built, and an update comes from whoever holds the same key. It does not tie
+Perch to an identity Apple has verified, and Apple has not scanned it. A copy
+you build yourself without a certificate is ad-hoc signed.
 
 ## Verifying a build
 

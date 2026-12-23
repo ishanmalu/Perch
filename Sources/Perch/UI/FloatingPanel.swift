@@ -47,6 +47,10 @@ final class FloatingPanel: NSPanel {
         contentView = container
     }
 
+    /// Runs when Escape is pressed and nothing inside the panel wanted it.
+    var onCancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 

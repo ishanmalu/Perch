@@ -4,12 +4,25 @@ import Combine
 import IOKit.ps
 import Darwin
 
+/// macOS's own verdict on memory, the one behind Activity Monitor's graph.
+enum MemoryPressure: Int32 {
+    case normal = 1, warning = 2, critical = 4
+
+    var title: String {
+        switch self {
+        case .normal: return "Normal"
+        case .warning: return "Warning"
+        case .critical: return "Critical"
+        }
+    }
+}
+
 struct SystemSnapshot {
     var cpuUser = 0.0, cpuSystem = 0.0, cpuIdle = 100.0
     var cpuUsed: Double { min(100, max(0, 100 - cpuIdle)) }
 
     var memUsed: UInt64 = 0, memTotal: UInt64 = 1
-    var memPressure = 0.0          // 0...1, based on compressed + wired
+    var memPressure = MemoryPressure.normal
     var memPercent: Double { Double(memUsed) / Double(memTotal) * 100 }
 
     var swapUsed: UInt64 = 0
@@ -40,7 +53,7 @@ final class SystemMonitor: ObservableObject {
 
     private var timer: Timer?
     private var previousCPU: [UInt32] = []
-    private var previousNet: (inB: UInt64, outB: UInt64, at: Date)?
+    private var previousNet: (counters: [String: InterfaceCounters], at: Date)?
     private var powerSource: CFRunLoopSource?
     /// Views currently showing live stats. A set, not a counter, so an
     /// unpaired onAppear can never leave full-rate sampling running.
@@ -48,8 +61,9 @@ final class SystemMonitor: ObservableObject {
 
     /// Energy policy: full sampling only while someone is looking. In the
     /// background nothing polls unless the menu-bar title shows CPU, memory or
-    /// network, and then only that one figure, slowly. Battery figures follow
-    /// macOS's power-source notifications instead of a timer.
+    /// network, or the keep-awake trigger watches the CPU, and then only that
+    /// figure, slowly. Battery figures follow macOS's power-source
+    /// notifications instead of a timer.
     func start() {
         if powerSource == nil {
             let ctx = Unmanaged.passUnretained(self).toOpaque()
@@ -73,20 +87,35 @@ final class SystemMonitor: ObservableObject {
         if changed { reschedule() }
     }
 
-    /// Re-evaluate after the menu-bar stat or sample interval changes.
+    /// Pure, self-tested: what has to be sampled with no panel open. Battery
+    /// saver pauses the menu-bar figure, but not the keep-awake trigger, which
+    /// would otherwise act on a frozen reading.
+    static func backgroundFigures(stat: String, trigger: String, saver: Bool) -> Set<String> {
+        var out: Set<String> = []
+        if !saver, ["cpu", "mem", "net"].contains(stat) { out.insert(stat) }
+        if trigger == SleepTrigger.cpuBusy.rawValue { out.insert("cpu") }
+        return out
+    }
+
+    private var backgroundFigures: Set<String> {
+        Self.backgroundFigures(stat: Prefs.shared.menuBarStat, trigger: Prefs.shared.wakeTrigger,
+                               saver: EnergySaver.shared.isActive)
+    }
+
+    /// How often anything in an open panel refreshes.
+    static var panelInterval: Double {
+        EnergySaver.shared.isActive ? max(6, Prefs.shared.sampleInterval) : Prefs.shared.sampleInterval
+    }
+
+    /// Re-evaluate after the menu-bar stat, sample interval or trigger changes.
     func reschedule() {
         stop()
         let foreground = !viewers.isEmpty
-        let stat = Prefs.shared.menuBarStat
-        // Battery saver: the menu-bar figure stops updating in the background.
-        let backgroundNeeds = ["cpu", "mem", "net"].contains(stat) && !EnergySaver.shared.isActive
-        guard foreground || backgroundNeeds else {
+        guard foreground || !backgroundFigures.isEmpty else {
             var s = snapshot; readBattery(into: &s); snapshot = s
             return
         }
-        let saver = EnergySaver.shared.isActive
-        let interval = foreground ? (saver ? max(6, Prefs.shared.sampleInterval) : Prefs.shared.sampleInterval)
-                                  : max(5, Prefs.shared.sampleInterval * 2.5)
+        let interval = foreground ? Self.panelInterval : max(5, Prefs.shared.sampleInterval * 2.5)
         sample(full: foreground)
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -110,12 +139,10 @@ final class SystemMonitor: ObservableObject {
             s.loadAverage = Self.loadAverage()
             s.thermalPressure = Self.thermalState()
         } else {
-            switch Prefs.shared.menuBarStat {
-            case "cpu": readCPU(into: &s)
-            case "mem": readMemory(into: &s)
-            case "net": readNetwork(into: &s)
-            default: break
-            }
+            let needed = backgroundFigures
+            if needed.contains("cpu") { readCPU(into: &s) }
+            if needed.contains("mem") { readMemory(into: &s) }
+            if needed.contains("net") { readNetwork(into: &s) }
         }
         snapshot = s
         // Sparkline history only matters to the panel.
@@ -175,11 +202,18 @@ final class SystemMonitor: ObservableObject {
         let total = ProcessInfo.processInfo.physicalMemory
         let wired = UInt64(stats.wire_count) * page
         let compressed = UInt64(stats.compressor_page_count) * page
-        let active = UInt64(stats.active_count) * page
-        // Matches Activity Monitor's "Memory Used" reasonably closely.
-        s.memUsed = active + wired + compressed
+        // Activity Monitor's "Memory Used": app memory, wired and compressed.
+        // Active pages would count cached files and miss idle app memory.
+        let anonymous = UInt64(stats.internal_page_count), purgeable = UInt64(stats.purgeable_count)
+        let app = (anonymous > purgeable ? anonymous - purgeable : 0) * page
+        s.memUsed = min(total, app + wired + compressed)
         s.memTotal = total
-        s.memPressure = min(1, Double(wired + compressed) / Double(total))
+
+        var level: Int32 = 0
+        var levelSize = MemoryLayout<Int32>.size
+        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &levelSize, nil, 0) == 0 {
+            s.memPressure = MemoryPressure(rawValue: level) ?? .normal
+        }
 
         var xsw = xsw_usage()
         var size = MemoryLayout<xsw_usage>.size
@@ -198,29 +232,58 @@ final class SystemMonitor: ObservableObject {
 
     // MARK: - Network
 
-    private func readNetwork(into s: inout SystemSnapshot) {
-        var inBytes: UInt64 = 0, outBytes: UInt64 = 0
+    /// Bytes in and out of one interface, at the kernel's own 32-bit width.
+    typealias InterfaceCounters = (received: UInt32, sent: UInt32)
+
+    /// Every interface's counters, loopback aside.
+    static func interfaceCounters() -> [String: InterfaceCounters]? {
         var addrs: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&addrs) == 0, let first = addrs else { return }
+        guard getifaddrs(&addrs) == 0, let first = addrs else { return nil }
         defer { freeifaddrs(addrs) }
 
+        var out: [String: InterfaceCounters] = [:]
         for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
             let name = String(cString: ptr.pointee.ifa_name)
             guard ptr.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), name != "lo0" else { continue }
             guard let data = ptr.pointee.ifa_data?.assumingMemoryBound(to: if_data.self) else { continue }
-            inBytes += UInt64(data.pointee.ifi_ibytes)
-            outBytes += UInt64(data.pointee.ifi_obytes)
+            out[name] = (data.pointee.ifi_ibytes, data.pointee.ifi_obytes)
         }
+        return out
+    }
 
+    /// Pure, self-tested. The counters wrap every 4.29 GB, which on a fast
+    /// link is minutes, so a drop from the top half is a wrap. A drop from
+    /// lower down is an interface that was recreated and started from zero.
+    static func counterDelta(from old: UInt32, to new: UInt32) -> UInt64 {
+        if new >= old { return UInt64(new - old) }
+        return old > UInt32.max / 2 ? UInt64(new &- old) : UInt64(new)
+    }
+
+    /// Pure, self-tested. Compared one interface at a time: in a single sum, a
+    /// VPN disconnecting looks like traffic running backwards.
+    static func traffic(from old: [String: InterfaceCounters],
+                        to new: [String: InterfaceCounters]) -> (received: UInt64, sent: UInt64) {
+        var total: (received: UInt64, sent: UInt64) = (0, 0)
+        for (name, now) in new {
+            guard let before = old[name] else { continue }
+            total.received += counterDelta(from: before.received, to: now.received)
+            total.sent += counterDelta(from: before.sent, to: now.sent)
+        }
+        return total
+    }
+
+    private func readNetwork(into s: inout SystemSnapshot) {
+        guard let counters = Self.interfaceCounters() else { return }
         let now = Date()
         if let prev = previousNet {
             let dt = now.timeIntervalSince(prev.at)
             if dt > 0 {
-                s.netIn = Double(inBytes &- prev.inB) / dt
-                s.netOut = Double(outBytes &- prev.outB) / dt
+                let moved = Self.traffic(from: prev.counters, to: counters)
+                s.netIn = Double(moved.received) / dt
+                s.netOut = Double(moved.sent) / dt
             }
         }
-        previousNet = (inBytes, outBytes, now)
+        previousNet = (counters, now)
     }
 
     // MARK: - Battery
@@ -271,6 +334,14 @@ final class SystemMonitor: ObservableObject {
         let f = ByteCountFormatter()
         f.countStyle = .file
         // Otherwise zero renders as the word "Zero".
+        f.allowsNonnumericFormatting = false
+        return f.string(fromByteCount: Int64(v))
+    }
+
+    /// RAM is sold and shown in binary units: 16 GB, not 17.18 GB.
+    static func memory(_ v: UInt64) -> String {
+        let f = ByteCountFormatter()
+        f.countStyle = .memory
         f.allowsNonnumericFormatting = false
         return f.string(fromByteCount: Int64(v))
     }

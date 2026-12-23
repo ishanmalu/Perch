@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Perch — every Mac utility you keep installing, in one menu</title>
-<meta name="description" content="A free, open-source macOS menu bar utility: display resolution and refresh rate, monitor brightness, window tiling and snapping, workspaces, screen recording, screenshots and markup, clipboard history and snippets, focus timer, battery health and battery saver, app uninstaller, system monitoring and more.">
+<title>Perch: clipboard, windows and more in your Mac's menu bar</title>
+<meta name="description" content="Perch is a free, open-source Mac menu bar app: searchable clipboard history, window tiling, Alt-Tab for windows, monitor brightness and resolution, and system readings. macOS 14 or later.">
 <link rel="icon" href="perch-icon.png">
 <link rel="apple-touch-icon" href="perch-icon.png">
 <link rel="canonical" href="https://perch.ishanmalu.dev/">
@@ -12,8 +12,8 @@
 <link rel="preload" href="fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <meta property="og:site_name" content="Perch">
-<meta property="og:title" content="Perch — every Mac utility you keep installing, in one menu">
-<meta property="og:description" content="Free, open-source macOS menu bar app: display modes and monitor brightness, window snapping, workspaces, screen recording and markup, clipboard history and snippets, focus timer, battery health and more.">
+<meta property="og:title" content="Perch: clipboard, windows and more in your Mac's menu bar">
+<meta property="og:description" content="Searchable clipboard history, window tiling, a better Alt-Tab, monitor controls and system readings in one small app. Free and open source.">
 <meta property="og:url" content="https://perch.ishanmalu.dev/">
 <meta property="og:image" content="https://perch.ishanmalu.dev/og-card.png">
 <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c0e12" media="(prefers-color-scheme: dark)">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Perch","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","softwareVersion":"1.10.1","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/ishanmalu/Perch/releases/download/v1.10.1/Perch-1.10.1.dmg","url":"https://perch.ishanmalu.dev/","license":"https://github.com/ishanmalu/Perch/blob/main/LICENSE"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Perch","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","softwareVersion":"1.10.2","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/ishanmalu/Perch/releases/download/v1.10.2/Perch-1.10.2.dmg","url":"https://perch.ishanmalu.dev/","license":"https://github.com/ishanmalu/Perch/blob/main/LICENSE"}
 </script>
 <style>
   :root {
@@ -95,30 +95,6 @@
   nav a.link:hover { color: var(--text); text-decoration: none; }
   @media (max-width: 640px) { nav a.link.hide-sm { display: none; } }
 
-  /* ---------- hero ---------- */
-  /* Centred in its own viewport-height block. Padding alone was guesswork —
-     it read differently on every window size. */
-  header {
-    min-height: min(88vh, 820px);
-    display: flex; flex-direction: column; justify-content: center;
-    padding: 72px 0 56px; text-align: center;
-  }
-  h1 {
-    font-size: clamp(34px, 5.8vw, 58px); line-height: 1.05;
-    letter-spacing: -.035em; margin: 0 0 26px; font-weight: 680;
-    text-wrap: balance;
-  }
-  .lede {
-    font-size: clamp(16px, 2.05vw, 18.5px); color: var(--muted);
-    max-width: 545px; margin: 0 auto 42px; line-height: 1.68;
-  }
-  /* Five pills competing with the buttons made the hero look busy. The same
-     facts read fine as one quiet line. */
-  .specs {
-    display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center;
-    margin: 0 0 40px; font-size: 13px; color: var(--faint);
-  }
-  .specs b { color: var(--free-fg); font-weight: 600; }
   .cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
   .btn {
     display: inline-flex; align-items: center; gap: 8px;
@@ -130,98 +106,13 @@
   .btn-primary:hover { box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 40%, transparent); }
   .btn svg.ico { width: 17px; height: 17px; }
   .btn-secondary { background: var(--card); color: var(--text); border-color: var(--line); }
-  .sub { font-size: 13px; color: var(--faint); margin-top: 14px; }
-
-  /* ---------- hero animation ----------
-     Windows snapping into halves, thirds and quarters — the flagship feature,
-     drawn rather than described. Pure CSS: no library, no JS, ~1KB. */
-  .tiling {
-    width: 156px; margin: 0 auto 36px;
-    border: 1.5px solid var(--line); border-radius: 10px;
-    background: var(--bg-soft); overflow: hidden;
-    box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 10px 26px rgba(0,0,0,.07);
-  }
-  /* Menu bar: traffic lights left, a Perch-coloured dot right standing in for
-     the menu bar item. Deliberately no Apple mark — it is Apple's trademark. */
-  .tiling .bar {
-    height: 15px; display: flex; align-items: center; gap: 4px;
-    padding: 0 7px; border-bottom: 1px solid var(--line);
-    background: color-mix(in srgb, var(--text) 5%, transparent);
-  }
-  .tiling .bar u { width: 6px; height: 6px; border-radius: 50%; display: block; }
-  .tiling .bar u:nth-child(1) { background: #ff5f57; }
-  .tiling .bar u:nth-child(2) { background: #febc2e; }
-  .tiling .bar u:nth-child(3) { background: #28c840; }
-  .tiling .bar em {
-    margin-left: auto; width: 6px; height: 6px; border-radius: 2px;
-    background: var(--accent); opacity: .75; display: block;
-  }
-  .tiling .screen { position: relative; height: 84px; }
-  .tiling i {
-    position: absolute; display: block; border-radius: 4px;
-    background: var(--accent); opacity: .9;
-    animation: tile-cycle 9s cubic-bezier(.65,.05,.36,1) infinite;
-  }
-  .tiling i:nth-child(2) { animation-name: tile-cycle-2; }
-  .tiling i:nth-child(3) { animation-name: tile-cycle-3; }
-
-  /* Each keyframe holds its shape, then eases to the next arrangement:
-     full screen, halves, thirds, quarters, back to full. */
-  @keyframes tile-cycle {
-    0%,14%   { left:7px; top:7px; width:142px; height:70px; }
-    22%,36%  { left:7px; top:7px; width:69px;  height:70px; }
-    44%,58%  { left:7px; top:7px; width:44px;  height:70px; }
-    66%,80%  { left:7px; top:7px; width:69px;  height:33px; }
-    88%,100% { left:7px; top:7px; width:142px; height:70px; }
-  }
-  @keyframes tile-cycle-2 {
-    0%,14%   { left:7px;  top:7px;  width:142px; height:70px; opacity:0; }
-    22%,36%  { left:80px; top:7px;  width:69px;  height:70px; opacity:.9; }
-    44%,58%  { left:56px; top:7px;  width:44px;  height:70px; opacity:.9; }
-    66%,80%  { left:80px; top:7px;  width:69px;  height:33px; opacity:.9; }
-    88%,100% { left:7px;  top:7px;  width:142px; height:70px; opacity:0; }
-  }
-  @keyframes tile-cycle-3 {
-    0%,36%   { left:7px;   top:7px;  width:142px; height:70px; opacity:0; }
-    44%,58%  { left:105px; top:7px;  width:44px;  height:70px; opacity:.55; }
-    66%,80%  { left:7px;   top:44px; width:142px; height:33px; opacity:.55; }
-    88%,100% { left:7px;   top:7px;  width:142px; height:70px; opacity:0; }
-  }
-  /* Motion is decoration here, so it goes away entirely when unwanted. */
-  @media (prefers-reduced-motion: reduce) {
-    .tiling i { animation: none; }
-    .tiling i { top: 7px; height: 70px; }
-    .tiling i:first-child { left: 7px; width: 69px; }
-    .tiling i:nth-child(2) { left: 80px; width: 69px; opacity: .9; }
-    .tiling i:nth-child(3) { display: none; }
-  }
-
-  /* ---------- hero ---------- */
-  h1, h2, h3, .eyebrow, nav b {
+  h1, h2, h3, nav b {
     font-family: "Inter Tight", Inter, -apple-system, system-ui, sans-serif;
   }
   h1 { font-weight: 720 !important; letter-spacing: -.03em !important; word-spacing: .04em; }
   h2 { font-weight: 700 !important; letter-spacing: -.026em !important; }
   h3 { font-weight: 660 !important; letter-spacing: -.018em !important; }
   .lede, .section-sub { letter-spacing: -.008em; }
-  .hero-icon {
-    width: 132px; height: 132px; margin: 0 auto 22px; display: block;
-    filter: drop-shadow(0 18px 30px rgba(20, 40, 90, .22)) drop-shadow(0 3px 6px rgba(0,0,0,.08));
-    animation: icon-in .9s cubic-bezier(.2,.8,.2,1) both;
-  }
-  @keyframes icon-in { from { opacity: 0; transform: translateY(10px) scale(.94); } }
-  .eyebrow {
-    font-size: 15px; font-weight: 600; letter-spacing: -.005em; margin: 0 0 10px;
-    background: linear-gradient(90deg, #2f6df6, #7c4dff 55%, #e0428d);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-  }
-  header .eyebrow { text-align: center; }
-  @media (prefers-reduced-motion: reduce) { .hero-icon { animation: none; } }
-
-  /* ---------- what's new bento ---------- */
-  section.new { padding-top: 40px; }
-  section.new .eyebrow, section.new h2 { text-align: center; }
-  section.new h2 { font-size: clamp(28px, 4.2vw, 44px); letter-spacing: -.03em; line-height: 1.1; }
   .bento { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
   .b {
     position: relative; overflow: hidden;
@@ -231,28 +122,11 @@
   }
   .b h3 { font-size: clamp(20px, 2.3vw, 25px); letter-spacing: -.022em; line-height: 1.18; margin: 14px 0 10px; font-weight: 680; }
   .b p { color: var(--muted); font-size: 15px; line-height: 1.58; margin: 0 0 22px; }
-  .b-tag {
-    display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
-    font-size: 12.5px; font-weight: 650; color: var(--t);
-    padding: 5px 11px 5px 8px; border-radius: 99px;
-    background: color-mix(in srgb, var(--t) 12%, transparent);
-  }
-  .b-tag svg.ico { width: 15px; height: 15px; }
   .b-wide { grid-column: 1 / -1; display: grid; grid-template-columns: .82fr 1.18fr; gap: 26px; padding: 40px 0 0 40px; align-items: end; }
   .b-wide .b-text { padding-bottom: 40px; align-self: center; }
-  .b-rev { grid-template-columns: 1.18fr .82fr; padding: 40px 40px 0 0; }
-  .b-rev .b-shot { order: -1; }
-  .b-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
-  .b-list li { font-size: 14px; color: var(--text); padding-left: 22px; position: relative; }
-  .b-list li::before {
-    content: ''; position: absolute; left: 2px; top: 6px; width: 11px; height: 7px;
-    border-left: 2px solid var(--accent); border-bottom: 2px solid var(--accent);
-    transform: rotate(-45deg);
-  }
   .b-shot { margin: 0; align-self: end; }
   .b-shot img { width: 100%; display: block; }
   .b-wide .b-shot img { width: 104%; max-width: none; margin-bottom: -14px; }
-  .b-rev .b-shot img { margin-left: -4%; }
   /* The captures carry macOS's own window shadow in a transparent margin, so
      they bleed slightly past the card padding and sit flush on its bottom edge. */
   .b-shot.small { margin: auto -18px -14px; }
@@ -264,39 +138,10 @@
     :root:not([data-theme="light"]) .b-shot img.light { display: none; }
     :root:not([data-theme="light"]) .b-shot img.dark { display: block; }
   }
-  .b-strip {
-    grid-column: 1 / -1; padding: 28px 30px; display: grid;
-    grid-template-columns: repeat(4, 1fr); gap: 24px;
-  }
-  .b-strip div { display: flex; flex-direction: column; gap: 5px; }
-  .b-strip svg.ico { width: 22px; height: 22px; color: var(--accent); margin-bottom: 4px; }
-  .b-strip b { font-size: 15px; letter-spacing: -.01em; }
-  .b-strip span { font-size: 13.5px; color: var(--muted); line-height: 1.5; }
-  .b-strip b small { font-size: 10.5px; font-weight: 650; color: var(--accent); margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 12%, transparent); vertical-align: 2px; }
-
-  /* Small animated illustrations, CSS only. */
-  .snap-art, .ws-art, .rec-art, .focus-art {
+  .ws-art {
     margin: auto -30px 0; height: 150px; position: relative;
     background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 14%, var(--bg-soft)), var(--bg-soft));
     border-top: 1px solid var(--line);
-  }
-  .snap-art i {
-    position: absolute; top: 14px; bottom: 14px; left: 50%; right: 14px; border-radius: 10px;
-    border: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    animation: snap-preview 4s ease-in-out infinite;
-  }
-  .snap-art b {
-    position: absolute; top: 34px; left: 18%; width: 34%; height: 78px; border-radius: 9px;
-    background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
-    animation: snap-win 4s cubic-bezier(.6,0,.3,1) infinite;
-  }
-  @keyframes snap-preview { 0%, 30% { opacity: 0; } 42%, 72% { opacity: 1; } 82%, 100% { opacity: 0; } }
-  @keyframes snap-win {
-    0%, 10% { left: 18%; top: 34px; width: 34%; height: 78px; }
-    40%, 70% { left: 58%; top: 30px; width: 34%; height: 78px; }
-    80%, 92% { left: calc(50% + 2px); top: 16px; width: calc(50% - 18px); height: 118px; }
-    100% { left: 18%; top: 34px; width: 34%; height: 78px; }
   }
   .ws-art i {
     position: absolute; top: 16px; height: 118px; border-radius: 9px;
@@ -312,79 +157,16 @@
   .ws-art i:nth-child(3) { left: calc(50% + 7px); top: 79px; width: calc(50% - 21px); height: 55px; }
   .ws-art i:nth-child(2) { animation-delay: .15s; } .ws-art i:nth-child(3) { animation-delay: .3s; }
   @keyframes ws { 0%, 15% { transform: translate(18px, 22px) scale(.7); opacity: 0; } 35%, 85% { transform: none; opacity: 1; } 100% { transform: translate(18px, 22px) scale(.7); opacity: 0; } }
-  .rec-art::after {
-    content: ''; position: absolute; inset: 22px 18% 22px 18%; border-radius: 6px;
-    border: 2px solid #ef4444; animation: rec-pulse 1.6s ease-in-out infinite;
-  }
-  .rec-art span {
-    position: absolute; right: 16px; top: 12px; font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: var(--text); background: var(--card); border: 1px solid var(--line); padding: 3px 8px; border-radius: 7px;
-  }
-  .rec-art span::first-letter { color: #ef4444; }
-  @keyframes rec-pulse { 50% { opacity: .45; } }
-  .focus-art { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-  .focus-art b {
-    font: 600 30px ui-monospace, SFMono-Regular, Menlo, monospace; color: #f97316; letter-spacing: -.02em;
-  }
-  .focus-art span {
-    font-size: 13px; color: var(--muted); background: var(--card); border: 1px solid var(--line);
-    padding: 6px 12px; border-radius: 99px;
-  }
   @media (prefers-reduced-motion: reduce) {
-    .snap-art i, .snap-art b, .ws-art i, .rec-art::after { animation: none; }
+    .ws-art i { animation: none; }
   }
   @media (max-width: 860px) {
     .bento { grid-template-columns: 1fr; }
-    .b-wide, .b-rev { grid-template-columns: 1fr; padding: 30px 30px 0; gap: 8px; }
+    .b-wide { grid-template-columns: 1fr; padding: 30px 30px 0; gap: 8px; }
     .b-wide .b-text { padding-bottom: 18px; }
-    .b-rev .b-shot { order: 0; }
-    .b-wide .b-shot, .b-rev .b-shot { margin: 0 -30px; }
-    .b-wide .b-shot img, .b-rev .b-shot img { margin: 0; border-radius: 0; }
-    .b-strip { grid-template-columns: 1fr 1fr; }
+    .b-wide .b-shot { margin: 0 -30px; }
+    .b-wide .b-shot img { margin: 0; width: 100%; }
   }
-  @media (max-width: 480px) { .b-strip { grid-template-columns: 1fr; } }
-
-  /* ---------- early-stage notice ---------- */
-  .notice {
-    margin: 52px auto 0; max-width: 560px;
-    font-size: 13.2px; line-height: 1.6; color: var(--faint); text-align: center;
-  }
-  .notice b { color: var(--muted); font-weight: 600; }
-
-  /* ---------- shots ---------- */
-  .shots {
-    display: flex; gap: 22px; justify-content: center; align-items: flex-start;
-    flex-wrap: wrap; padding: 64px 0 8px;
-  }
-  /* The three panels are genuinely different heights, so rather than distort
-     them the figure gets a shared minimum and the caption is pushed to the
-     bottom — the blocks line up without the screenshots being stretched. */
-  .shot {
-    text-align: center; display: flex; flex-direction: column;
-    min-height: 452px;
-  }
-  .shot img {
-    width: 268px; max-width: 84vw; height: auto; display: block;
-    border-radius: 15px; border: 1px solid var(--line); box-shadow: var(--shadow);
-  }
-  .shot span {
-    display: block; margin-top: auto; padding-top: 14px;
-    font-size: 12.5px; font-weight: 550; color: var(--faint);
-    letter-spacing: .02em;
-  }
-  /* Show the screenshot that matches the active theme. */
-  .shot img.dark, .row-shot img.dark { display: none; }
-  :root[data-theme="dark"] .shot img.light,
-  :root[data-theme="dark"] .row-shot img.light { display: none; }
-  :root[data-theme="dark"] .shot img.dark,
-  :root[data-theme="dark"] .row-shot img.dark { display: block; }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .shot img.light,
-    :root:not([data-theme="light"]) .row-shot img.light { display: none; }
-    :root:not([data-theme="light"]) .shot img.dark,
-    :root:not([data-theme="light"]) .row-shot img.dark { display: block; }
-  }
-
 
   /* ---------- animated system panel ---------- */
   .live {
@@ -392,12 +174,6 @@
     background: var(--card); border: 1px solid var(--line);
     box-shadow: var(--shadow); font-size: 12px; user-select: none;
   }
-  .live-head {
-    display: flex; align-items: center; gap: 7px;
-    padding: 10px 12px; border-bottom: 1px solid var(--line);
-    font-weight: 640; letter-spacing: -.01em; color: var(--text);
-  }
-  .live-head svg { width: 15px; height: 15px; color: var(--accent); }
   .live-tabs { display: flex; gap: 2px; padding: 9px 9px 4px; }
   .live-tab {
     flex: 1; text-align: center; padding: 5px 0; border-radius: 7px;
@@ -405,7 +181,6 @@
     transition: background .3s ease, color .3s ease;
   }
   .live-tab.on { background: var(--mtint); color: #fff; }
-  .live-body { padding: 4px 12px 13px; }
   .live-gauge {
     border: 1px solid var(--line); border-radius: 11px;
     padding: 11px 12px 0; background: var(--bg-soft);
@@ -434,7 +209,6 @@
     font-size: 11px; color: var(--text); white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; flex: 1;
   }
-  .live-row .idx { font-size: 10px; color: var(--faint); width: 9px; }
   .live-bar {
     flex: 1; height: 5px; border-radius: 3px;
     background: color-mix(in srgb, var(--muted) 22%, transparent);
@@ -624,12 +398,10 @@
   .pp .tool svg.ico { width: 15px; height: 15px; color: var(--accent); }
   .tool span { font-size: 9px; color: var(--muted); line-height: 1.25; }
   .tool.on span { color: var(--text); }
-  .demo-grid.tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .demo-grid.tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 
   .demo { width: 300px; }
-  /* Scoped past `.row p`, which otherwise zeroes the top margin and forces
-     the row's 15.5px body size onto the caption. */
-  .row p.demo-cap {
+  .demo-cap {
     /* Fixed height, sized to the longest description, so picking a different
        control never reflows the page. */
     width: 300px; max-width: 100%; margin: 20px 0 0; height: 92px; overflow: hidden;
@@ -681,15 +453,11 @@
   .row > * { min-width: 0; }
   .row + .row { border-top: 1px solid var(--line); }
   .row:nth-child(even) .row-text { order: 2; }
-  .row-num {
-    font: 600 12px/1 ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-    color: var(--faint); letter-spacing: .1em; margin: 0 0 14px;
-  }
   .row h3 {
     font-size: clamp(21px, 2.6vw, 27px); letter-spacing: -.022em;
     margin: 0 0 12px; font-weight: 650;
   }
-  .row p { margin: 0 0 16px; color: var(--muted); font-size: 15.5px; line-height: 1.62; }
+  .row-text p { margin: 0 0 16px; color: var(--muted); font-size: 15.5px; line-height: 1.62; }
   .row .keys { display: flex; flex-wrap: wrap; gap: 7px; }
   .row-shot { display: flex; flex-direction: column; align-items: center; }
   .row-shot img {
@@ -786,33 +554,129 @@
   /* ---------- review fixes ---------- */
   img { height: auto; }
   html { scroll-padding-top: 72px; }
-  @media (max-width: 640px) { html { scroll-padding-top: 116px; } }
-  .hero-icon { height: 132px; }
-  .btn-tertiary { flex-basis: 100%; text-align: center; font-size: 14px; color: var(--muted);
-    display: inline-flex; justify-content: center; align-items: center; min-height: 44px; }
   /* Tap targets: at least 44px tall without changing how anything looks. */
-  nav a.link, .footer-links a, .made a, .coffee a, .notice a {
+  nav a.link, .footer-links a, .made a, .coffee a {
     display: inline-flex; align-items: center; min-height: 44px;
   }
   .footer-links { gap: 4px 22px; }
   .theme-toggle { width: 40px; height: 40px; }
-  /* Small screens: the section links move to a scrollable second row. */
-  .subnav { display: none; }
   @media (max-width: 640px) {
     nav a.link { margin-left: 14px; }
     .theme-toggle { margin-left: 12px; }
-    .subnav {
-      display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
-      padding: 0 16px 8px; margin-top: -6px;
-    }
-    .subnav::-webkit-scrollbar { display: none; }
-    .subnav a {
-      flex: none; display: inline-flex; align-items: center; min-height: 36px;
-      padding: 0 12px; border-radius: 999px; font-size: 13.5px;
-      color: var(--muted); background: var(--bg-soft); border: 1px solid var(--line);
-    }
-    .subnav a:hover { color: var(--text); text-decoration: none; }
   }
+  /* ---------- hero ---------- */
+  /* `header.wrap`, or the side padding of .wrap wins and the title slides under the nav. */
+  header.wrap { padding-top: 84px; text-align: center; }
+  h1 { font-size: clamp(36px, 6vw, 62px); line-height: 1.04; margin: 0 auto 22px; max-width: 12em; text-wrap: balance; }
+  .lede { font-size: clamp(16.5px, 2vw, 19px); color: var(--muted); max-width: 580px; margin: 0 auto 30px; line-height: 1.6; text-wrap: pretty; }
+  .specs { display: flex; flex-wrap: wrap; gap: 4px 20px; justify-content: center; margin: 20px 0 0; font-size: 13.5px; color: var(--muted); }
+
+  /* The app where it lives: a panel under its menu bar icon. No Apple mark in
+     the bar, since that is Apple's trademark. */
+  .desk {
+    position: relative; margin: 52px auto 0; height: 560px; overflow: hidden;
+    border-radius: 20px 20px 0 0; border: 1px solid var(--line); border-bottom: 0;
+    background: linear-gradient(165deg, #b9d3ff 0%, #d9d4ff 45%, #ffd9d0 100%);
+  }
+  :root[data-theme="dark"] .desk { background: linear-gradient(165deg, #16264a 0%, #2a2350 48%, #4a2740 100%); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .desk { background: linear-gradient(165deg, #16264a 0%, #2a2350 48%, #4a2740 100%); } }
+  .desk-bar {
+    display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 16px;
+    font-size: 12.5px; color: var(--text); background: color-mix(in srgb, var(--card) 45%, transparent);
+  }
+  .desk-bar i { flex: 1; }
+  .desk-bar .bird { width: 27px; height: 22px; padding: 3px 5px; border-radius: 5px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+  .desk img { position: absolute; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 22px 60px rgba(10, 16, 40, .34); }
+  .desk-clip { width: 660px; left: 44px; top: 88px; }
+  .desk-panel { width: 286px; right: 54px; top: 36px; }
+  .desk img.dark { display: none; }
+  :root[data-theme="dark"] .desk img.light { display: none; }
+  :root[data-theme="dark"] .desk img.dark { display: block; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .desk img.light { display: none; }
+    :root:not([data-theme="light"]) .desk img.dark { display: block; }
+  }
+  @media (max-width: 900px) { .desk-clip { left: -130px; } }
+  @media (max-width: 640px) {
+    header.wrap { padding-top: 48px; }
+    .desk { height: 470px; margin-top: 40px; }
+    .desk .desk-clip { display: none !important; }
+    .desk-panel { right: 50%; transform: translateX(50%); }
+    .desk-bar span:not(:last-child) { display: none; }
+  }
+
+  /* ---------- the clipboard, working ---------- */
+  .feature { padding-bottom: 74px; border-bottom: 1px solid var(--line); }
+  .clip {
+    max-width: 760px; margin: 0 auto; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: var(--card); box-shadow: 0 2px 6px rgba(0,0,0,.05), 0 18px 44px rgba(0,0,0,.12); text-align: left;
+  }
+  .clip-top { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  .clip-top svg.ico { width: 17px; height: 17px; color: var(--accent); flex: none; }
+  .clip-top input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 16px; }
+  .clip-top input::placeholder { color: var(--muted); }
+  .clip:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  .clip-filters { display: flex; gap: 2px; }
+  .clip-filters button {
+    border: 0; background: none; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer;
+    padding: 4px 10px; border-radius: 99px;
+  }
+  .clip-filters button[aria-pressed="true"] { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--text); font-weight: 600; }
+  .clip-body { display: grid; grid-template-columns: 1fr 1fr; height: 296px; }
+  .clip-list { padding: 7px; border-right: 1px solid var(--line); overflow-y: auto; }
+  .clip-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .clip-item svg.ico { width: 16px; height: 16px; color: var(--muted); flex: none; }
+  .clip-item u { width: 16px; height: 16px; border-radius: 4px; background: #3b82f6; flex: none; }
+  .clip-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .clip-item small { color: var(--muted); font-size: 12px; }
+  .clip-item[aria-selected="true"] { background: #1f63e9; color: #fff; }
+  .clip-item[aria-selected="true"] svg.ico, .clip-item[aria-selected="true"] small { color: #fff; }
+  .clip-none { padding: 18px 12px; color: var(--muted); font-size: 14px; }
+  .clip-view { display: flex; flex-direction: column; min-width: 0; font-size: 14px; line-height: 1.55; }
+  .clip-view > div { flex: 1; padding: 15px 17px; white-space: pre-line; overflow: auto; overflow-wrap: anywhere; }
+  .clip-view > p { margin: 0; padding: 10px 17px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+  .clip-view mark, .clip-item mark { background: #ffd84d; color: #14161a; border-radius: 3px; padding: 0 1px; }
+  .clip-pass { white-space: normal; border-radius: 10px; padding: 14px 16px; background: linear-gradient(135deg, #0f3d6e, #2563a8); color: #fff; font-weight: 600; }
+  .clip-pass b { display: block; font-size: 24px; letter-spacing: -.01em; margin: 4px 0 8px; }
+  .clip-swatch { height: 90px; border-radius: 10px; background: #3b82f6; margin-bottom: 10px; }
+  .trio { list-style: none; margin: 34px auto 0; padding: 0; max-width: 900px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+  .trio b { display: block; font-size: 15.5px; margin-bottom: 4px; }
+  .trio span { color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+  @media (max-width: 700px) {
+    .clip-top { flex-wrap: wrap; }
+    .clip-filters { width: 100%; }
+    .clip-body { grid-template-columns: 1fr; height: auto; }
+    .clip-list { border-right: 0; border-bottom: 1px solid var(--line); height: 222px; }
+    .clip-view { height: 210px; }
+    .trio { grid-template-columns: 1fr; gap: 20px; }
+  }
+
+  /* ---------- the rest ---------- */
+  h2 { line-height: 1.16; word-spacing: .05em; text-wrap: balance; }
+  .section-sub { text-wrap: balance; line-height: 1.6; }
+  .row h2 { text-align: left; }
+  .row:last-child { padding-bottom: 0; }
+  .b h3 { margin-top: 0; }
+  .b p kbd { font-size: 12px; }
+  .also { margin-top: 74px; margin-bottom: 26px; }
+  .tab-art {
+    margin: auto -30px 0; height: 150px; display: flex; gap: 12px; align-items: center; justify-content: center;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 14%, var(--bg-soft)), var(--bg-soft)); border-top: 1px solid var(--line);
+  }
+  .tab-art i { width: 19%; height: 72px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .tab-art i.on { outline: 3px solid var(--accent); outline-offset: 4px; }
+  .caps.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 600px) { .caps.two { grid-template-columns: 1fr; } }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; max-width: 900px; margin: 0 auto; text-align: center; }
+  .nums dt { font: 700 clamp(30px, 4.4vw, 44px)/1.1 "Inter Tight", Inter, system-ui, sans-serif; letter-spacing: -.03em; }
+  .nums dd { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+  @media (max-width: 640px) { .nums { grid-template-columns: 1fr 1fr; gap: 30px 16px; } }
+  .fine { text-align: center; color: var(--muted); font-size: 13.5px; margin: 26px auto 0; max-width: 620px; }
+  .fine + .caps { margin-top: 48px; }
+  .narrow { max-width: 760px; }
+  .more { margin-top: 18px; }
+  .more summary { cursor: pointer; color: var(--accent); font-weight: 560; font-size: 15px; padding: 8px 12px; }
+  .panel p.early { margin-top: 16px; }
 </style>
 <script>
   // Runs before first paint so a remembered choice never flashes the other theme.
@@ -879,6 +743,8 @@
       <circle cx="12" cy="12" r="4"/>
       <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
     </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.300"/><path d="M14 10a4 4 0 0 0-5.700 0L5 13.300A4 4 0 0 0 10.700 19L12 17.700"/></symbol>
     <symbol id="i-coffee" viewBox="0 0 24 24">
       <path d="M4 9h13v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/>
       <path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M7 3v2M11 3v2"/>
@@ -930,8 +796,8 @@
     <img src="perch-icon.png" alt="">
     <b>Perch</b>
     <span class="spacer"></span>
-    <a class="link hide-sm" href="#new">What’s new</a>
     <a class="link hide-sm" href="#features">Features</a>
+    <a class="link hide-sm" href="#privacy">Privacy</a>
     <a class="link hide-sm" href="#shortcuts">Shortcuts</a>
     <a class="link" href="#install">Install</a>
     <a class="link" href="https://github.com/ishanmalu/Perch">GitHub</a>
@@ -940,166 +806,61 @@
       <span class="sun">☀</span><span class="moon">☾</span>
     </button>
   </div>
-  <div class="subnav">
-    <a href="#new">What’s new</a>
-    <a href="#features">Features</a>
-    <a href="#shortcuts">Shortcuts</a>
-  </div>
 </nav>
 
 <header class="wrap">
-  <img class="hero-icon" src="perch-icon.png" alt="Perch app icon" width="132" height="132">
-  <p class="eyebrow">Perch</p>
   <h1>Everything your menu bar was missing.</h1>
-  <p class="lede">
-    Displays, windows, recording, focus, battery and a dozen more utilities
-    you would otherwise install one by one — in a single, quiet panel.
-  </p>
-
-  <p class="specs">
-    <span><b>Free &amp; open source</b></span>
-    <span>macOS 14+</span>
-    <span>Apple silicon &amp; Intel</span>
-    <span>No telemetry</span>
-    <span>Under 5 MB</span>
-  </p>
-
+  <p class="lede">Clipboard history, window tiling, a better Alt-Tab, monitor controls and a clear
+  look at what your Mac is doing. One small app, free and open source.</p>
   <div class="cta">
-    <a class="btn btn-primary" href="https://github.com/ishanmalu/Perch/releases/download/v1.10.1/Perch-1.10.1.dmg"><svg class="ico"><use href="#i-download"/></svg>Download for macOS</a>
+    <a class="btn btn-primary" href="https://github.com/ishanmalu/Perch/releases/download/v1.10.2/Perch-1.10.2.dmg"><svg class="ico"><use href="#i-download"/></svg>Download for macOS</a>
     <a class="btn btn-secondary" href="https://github.com/ishanmalu/Perch">View source</a>
-    <a class="btn-tertiary" href="https://github.com/ishanmalu/Perch/releases/latest">All releases &amp; notes</a>
   </div>
+  <p class="specs"><span>macOS 14 or later</span><span>Apple silicon and Intel</span><span>5 MB</span><span>MIT licence</span></p>
 
-  <div class="notice">
-    <b>Early stage</b> — a personal project, used daily on one Mac and self-tested on
-    every release, but not widely tested yet.
-    <a href="https://github.com/ishanmalu/Perch/issues">Issues</a> welcome.
+  <div class="desk">
+    <div class="desk-bar" aria-hidden="true"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><i></i>
+      <svg class="bird"><use href="#i-bird"/></svg><span>Thu 09:41</span></div>
+    <img class="desk-clip light" src="shots/clipboard-light.webp" width="1440" height="932" alt="Perch's clipboard window: a searchable list of copied items with a preview of the selected one">
+    <img class="desk-clip dark" src="shots/clipboard-dark.webp" width="1440" height="932" alt="Perch's clipboard window: a searchable list of copied items with a preview of the selected one">
+    <img class="desk-panel light" src="shots/panel-tools-light.webp" width="600" height="926" alt="The Perch panel open under its menu bar icon">
+    <img class="desk-panel dark" src="shots/panel-tools-dark.webp" width="600" height="926" alt="The Perch panel open under its menu bar icon">
   </div>
 </header>
-
-<section id="new" class="new">
-  <div class="wrap">
-    <p class="eyebrow">New in Perch</p>
-    <h2>Twelve new reasons to keep it open.</h2>
-    <p class="section-sub">Built from the apps people pay for separately — display managers,
-    menu bar organisers, screen recorders, uninstallers — and folded into the one you already have.</p>
-
-    <div class="bento">
-      <article class="b b-wide">
-        <div class="b-text">
-          <span class="b-tag" style="--t:#14b8c4"><svg class="ico"><use href="#i-display"/></svg>Displays</span>
-          <h3>Resolution and refresh rate, per display.</h3>
-          <p>Every mode your monitor supports, HiDPI ones included — switch a 144&nbsp;Hz panel
-          between rates in a click. A 15-second Keep or Revert keeps a bad mode from leaving you
-          with a black screen. Save a whole desk as a preset and it applies itself when you plug in.</p>
-          <ul class="b-list">
-            <li>Hardware brightness, contrast, volume and input over DDC</li>
-            <li>Make main, place left, right, above or below, mirror</li>
-            <li>Extra brightness past 100% on XDR and HDR screens</li>
-          </ul>
-        </div>
-        <figure class="b-shot">
-          <img class="light" src="shots/settings-displays-light.webp" alt="Perch display settings: an external 1920 by 1080 monitor at 144 hertz" width="892" height="672" loading="lazy">
-          <img class="dark" src="shots/settings-displays-dark.webp" alt="Perch display settings: an external 1920 by 1080 monitor at 144 hertz" width="892" height="672" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="b">
-        <span class="b-tag" style="--t:#3b82f6"><svg class="ico"><use href="#i-window"/></svg>Windows</span>
-        <h3>Drag to an edge. It snaps.</h3>
-        <p>Left or right for halves, top to fill, corners for quarters — with a preview before you let go.</p>
-        <div class="snap-art" aria-hidden="true"><i></i><b></b></div>
-      </article>
-
-      <article class="b">
-        <span class="b-tag" style="--t:#6366f1"><svg class="ico"><use href="#i-layout"/></svg>Workspaces</span>
-        <h3>Your desk, in one click.</h3>
-        <p>Save every open app and where its windows sit. Restore opens what’s missing and puts it all back — automatically when you dock.</p>
-        <div class="ws-art" aria-hidden="true"><i></i><i></i><i></i></div>
-      </article>
-
-      <article class="b">
-        <span class="b-tag" style="--t:#ef4444"><svg class="ico"><use href="#i-record"/></svg>Capture</span>
-        <h3>Record a region. Mark it up.</h3>
-        <p>Drag to record an MP4 or a GIF ready to paste, stop from the menu bar. Arrows, boxes, highlighter and pixelate before anything leaves your Mac.</p>
-        <div class="rec-art" aria-hidden="true"><span>● 0:12</span></div>
-      </article>
-
-      <article class="b">
-        <span class="b-tag" style="--t:#f97316"><svg class="ico"><use href="#i-timer"/></svg>Focus</span>
-        <h3>Focus blocks, in the menu bar.</h3>
-        <p>A countdown next to the icon, Do Not Disturb through Shortcuts, and your next meeting with a Join button.</p>
-        <div class="focus-art" aria-hidden="true"><b>◉ 24:13</b><span>Design review · in 12 min</span></div>
-      </article>
-
-      <article class="b b-wide b-rev">
-        <div class="b-text">
-          <span class="b-tag" style="--t:#ec4899"><svg class="ico"><use href="#i-menubar"/></svg>Menu bar</span>
-          <h3>A tidier menu bar.</h3>
-          <p>Tuck the icons you rarely use behind a chevron — ⌘-drag them past the divider
-          and they hide until you want them. No screen recording, no private API.</p>
-          <ul class="b-list">
-            <li>Focus timer and meeting peek, set up here</li>
-            <li>Icons hide again on their own after a few seconds</li>
-          </ul>
-        </div>
-        <figure class="b-shot">
-          <img class="light" src="shots/settings-menuBar-light.webp" alt="Perch menu bar and focus settings" width="892" height="672" loading="lazy">
-          <img class="dark" src="shots/settings-menuBar-dark.webp" alt="Perch menu bar and focus settings" width="892" height="672" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="b b-half">
-        <span class="b-tag" style="--t:#22c55e"><svg class="ico"><use href="#i-battery"/></svg>Battery</span>
-        <h3>Health you can read.</h3>
-        <p>Maximum capacity and condition exactly as macOS reports them, cycles, time remaining — a battery saver that quiets Perch itself, and a charge limit on Macs whose firmware allows one.</p>
-        <figure class="b-shot small">
-          <img class="light" src="shots/settings-battery-light.webp" alt="Perch battery health: 92 percent, 171 cycles" width="892" height="672" loading="lazy">
-          <img class="dark" src="shots/settings-battery-dark.webp" alt="Perch battery health: 92 percent, 171 cycles" width="892" height="672" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="b b-half">
-        <span class="b-tag" style="--t:#64748b"><svg class="ico"><use href="#i-trash"/></svg>Apps</span>
-        <h3>Uninstall properly.</h3>
-        <p>Drop an app in and Perch finds what it left in your Library — caches, preferences, containers. Everything goes to the Trash.</p>
-        <figure class="b-shot small">
-          <img class="light" src="shots/settings-apps-light.webp" alt="Perch app uninstaller" width="892" height="672" loading="lazy">
-          <img class="dark" src="shots/settings-apps-dark.webp" alt="Perch app uninstaller" width="892" height="672" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="b b-strip">
-        <div><svg class="ico"><use href="#i-battery"/></svg><b>Battery saver <small>1.10.1</small></b><span>Pauses Perch’s own background work on battery or in Low Power Mode. Nothing polls while the panel is closed.</span></div>
-        <div><svg class="ico"><use href="#i-switch"/></svg><b>Snappier Alt-Tab <small>1.10.1</small></b><span>A quick ⌥⇥ jumps straight back. Hold to pick. Never freezes on a hung app.</span></div>
-        <div><svg class="ico"><use href="#i-window"/></svg><b>App exclusions <small>1.10.1</small></b><span>Games, VMs and remote desktops keep their own shortcuts.</span></div>
-        <div><svg class="ico"><use href="#i-keyboard"/></svg><b>Shortcut conflicts <small>1.10.1</small></b><span>Clashes flagged, any shortcut cleared, defaults one click away.</span></div>
-      </article>
-
-      <article class="b b-strip">
-        <div><svg class="ico"><use href="#i-text"/></svg><b>Snippets</b><span>Type <code>;date</code> anywhere and it expands. Never watches password fields.</span></div>
-        <div><svg class="ico"><use href="#i-sound"/></svg><b>Inputs</b><span>Switch microphones from the Sound panel, next to outputs.</span></div>
-        <div><svg class="ico"><use href="#i-sun"/></svg><b>Extra brightness</b><span>Use the HDR headroom macOS keeps for video.</span></div>
-        <div><svg class="ico"><use href="#i-pen"/></svg><b>Settings, rebuilt</b><span>A sidebar with a colour for every section.</span></div>
-      </article>
-    </div>
-  </div>
-</section>
 
 <section id="features">
   <div class="wrap">
 
+    <div class="feature">
+      <h2>Find anything you copied</h2>
+      <p class="section-sub">Press <kbd>⌘⇧V</kbd> and type. Perch searches text, links, app names and even
+      the words inside copied images, all on your Mac. This one works, so try “gate”.</p>
+      <div class="clip" id="clip">
+        <div class="clip-top">
+          <svg class="ico"><use href="#i-search"/></svg>
+          <input id="clipQuery" type="text" placeholder="Search" aria-label="Search the sample clipboard" autocomplete="off" spellcheck="false">
+          <div class="clip-filters" id="clipFilters"></div>
+        </div>
+        <div class="clip-body">
+          <div class="clip-list" id="clipList" role="listbox" aria-label="Sample clips"></div>
+          <div class="clip-view" id="clipView" aria-live="polite"></div>
+        </div>
+      </div>
+      <ul class="trio">
+        <li><b>Paste it your way</b><span><kbd>↩</kbd> keeps the formatting. <kbd>⇧↩</kbd> pastes plain text.</span></li>
+        <li><b>Paste several in turn</b><span>Pick a few, press <kbd>⌥↩</kbd>, and each <kbd>⌘V</kbd> pastes the next one.</span></li>
+        <li><b>Private by default</b><span>Password managers are skipped, and so is anything that looks like a key.</span></li>
+      </ul>
+    </div>
+
     <div class="row">
       <div class="row-text">
-        <p class="row-num">01 — WINDOWS</p>
-        <h3>Put windows where you want them</h3>
-        <p>Halves, thirds, quarters, full screen. Press the same shortcut again
-        and the width cycles — one key finds the size you meant. Five layouts
-        tile everything at once, and one shortcut puts a window back.
-        This is the panel itself — every control works.</p>
-        <div class="keys">
-          <kbd>⌃⌥←</kbd> <kbd>⌃⌥→</kbd> <kbd>⌃⌥↩</kbd> <kbd>⌃⌥⌫</kbd>
-        </div>
+        <h2>Put windows where you want them</h2>
+        <p>Halves, thirds, quarters or full screen, from the keyboard or by dragging
+        to an edge. Press the same shortcut again and the width cycles.</p>
+        <p>This is the panel itself. Every control works, and the brightness slider
+        really dims the page.</p>
+        <div class="keys"><kbd>⌃⌥←</kbd> <kbd>⌃⌥→</kbd> <kbd>⌃⌥↩</kbd> <kbd>⌃⌥⌫</kbd></div>
       </div>
       <div class="row-shot">
         <div class="pp">
@@ -1137,7 +898,7 @@
             </div>
           </div>
           <div class="pp-foot">
-            <svg class="bird"><use href="#i-bird"/></svg><span>Perch 1.10.1 — up to date</span>
+            <svg class="bird"><use href="#i-bird"/></svg><span>Perch 1.10.2 — up to date</span>
             <span class="sp"></span><em>Check</em>
           </div>
         </div>
@@ -1147,14 +908,10 @@
 
     <div class="row">
       <div class="row-text">
-        <p class="row-num">02 — SYSTEM</p>
-        <h3>Know what your Mac is doing</h3>
-        <p>Click CPU and you get per-core load and the processes driving it,
-        helpers grouped under the app that owns them. GPU, memory, disk, network
-        and sound each get the treatment that suits them — a ranked list where
-        ranking means something, plain figures where it does not. End a runaway
-        process without opening Activity Monitor, and pin any figure next to the
-        clock.</p>
+        <h2>Know what your Mac is doing</h2>
+        <p>Processor, graphics, memory, disk, battery, network and sound, with the apps
+        using the most. End a runaway app without opening Activity Monitor,
+        or keep one figure next to the clock.</p>
         <div class="keys"><kbd>⌃⌥Space</kbd></div>
       </div>
       <div class="row-shot">
@@ -1189,7 +946,7 @@
             <div class="live-rows" id="liveRows"></div>
           </div>
           <div class="pp-foot">
-            <svg class="bird"><use href="#i-bird"/></svg><span>Perch 1.10.1 — up to date</span>
+            <svg class="bird"><use href="#i-bird"/></svg><span>Perch 1.10.2 — up to date</span>
             <span class="sp"></span><em>Check</em>
           </div>
         </div>
@@ -1200,15 +957,10 @@
 
     <div class="row">
       <div class="row-text">
-        <p class="row-num">03 — TOOLS</p>
-        <h3>The small stuff, one click away</h3>
-        <p>Blank the screen to clean it. Lock the keyboard, or just the
-        trackpad, and wipe without typing into anything. Clear caches to the
-        Trash. Take a screenshot and keep taking them. Keep the Mac awake for as
-        long as you need. Paste from history. Try any of them below.</p>
-        <div class="keys">
-          <kbd>⌘⇧V</kbd> <kbd>⌥Tab</kbd> <kbd>⌃⌥N</kbd> <kbd>⌃⌥K</kbd>
-        </div>
+        <h2>The small stuff, one click away</h2>
+        <p>Lock the keyboard and wipe it. Record part of the screen as a GIF. Draw on a
+        screenshot. Clear caches. Remove an app along with what it left behind.</p>
+        <div class="keys"><kbd>⌃⌥⇧4</kbd> <kbd>⌃⌥⇧L</kbd> <kbd>⌃⌥N</kbd></div>
       </div>
       <div class="row-shot">
         <div class="pp">
@@ -1231,87 +983,120 @@
             <div class="pp-card" id="switchCard"></div>
           </div>
           <div class="pp-foot">
-            <svg class="bird"><use href="#i-bird"/></svg><span>Perch 1.10.1 — up to date</span>
+            <svg class="bird"><use href="#i-bird"/></svg><span>Perch 1.10.2 — up to date</span>
             <span class="sp"></span><em>Check</em>
           </div>
         </div>
         <p class="demo-cap"><b id="toolName"></b><span id="toolDesc"></span></p>
       </div>
-      </div>
-
+    </div>
   </div>
 </section>
 
 <section class="alt">
   <div class="wrap">
-    <h2>Everything in the box</h2>
-    <p class="section-sub">No paid tier. All of it works the moment you install it.</p>
+    <div class="bento">
+      <article class="b b-wide">
+        <div class="b-text">
+          <h3>Every monitor, properly controlled</h3>
+          <p>Brightness, contrast, volume and input on external screens, plus every resolution
+          and refresh rate they support. Save a desk setup and it returns when you plug in.
+          A bad mode reverts by itself after 15 seconds.</p>
+        </div>
+        <figure class="b-shot">
+          <img class="light" src="shots/settings-displays-light.webp" alt="Perch display settings: an external 1920 by 1080 monitor at 144 hertz" width="892" height="672" loading="lazy">
+          <img class="dark" src="shots/settings-displays-dark.webp" alt="Perch display settings: an external 1920 by 1080 monitor at 144 hertz" width="892" height="672" loading="lazy">
+        </figure>
+      </article>
+      <article class="b">
+        <h3>Alt-Tab for windows</h3>
+        <p>Tap <kbd>⌥Tab</kbd> to jump back. Hold it to see every window, type to filter, or press W to close one.</p>
+        <div class="tab-art" aria-hidden="true"><i></i><i class="on"></i><i></i><i></i></div>
+      </article>
+      <article class="b">
+        <h3>Your desk, in one click</h3>
+        <p>Save which apps are open and where their windows sit. Restore the lot, or let it happen when you dock.</p>
+        <div class="ws-art" aria-hidden="true"><i></i><i></i><i></i></div>
+      </article>
+    </div>
+
+    <h2 class="also">Also in the box</h2>
     <div class="caps">
-      <div class="cap"><svg class="ico"><use href="#i-window"/></svg><div><b>Window manager</b><span>Halves, thirds, quarters, gaps, multi-display, undo.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-layout"/></svg><div><b>Custom layouts</b><span>Five presets that tile your frontmost windows at once.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-switch"/></svg><div><b>Alt-Tab switcher</b><span>Tap to jump back, hold for live previews, type to filter, close or quit inline.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-clipboard"/></svg><div><b>Clipboard history</b><span>Searchable, pinnable, with image previews and source apps.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-activity"/></svg><div><b>System monitoring</b><span>CPU, GPU, memory, disk, network, battery health, thermals.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-drive"/></svg><div><b>Disk cleaning</b><span>Sixteen cache targets plus your own. Always to the Trash.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-sparkle"/></svg><div><b>Screen cleaning</b><span>Flat colours that double as a dead-pixel test.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-keyboard"/></svg><div><b>Keyboard cleaning</b><span>Input locked on a countdown so you can wipe the keys.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-trackpad"/></svg><div><b>Trackpad cleaning</b><span>Pointer frozen, keyboard live so Esc still lets you out.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-sparkle"/></svg><div><b>Screenshots</b><span>Drag to capture and the crosshair stays up for the next one. Grab a window, a display, or on a delay; read the text out of a selection; sample a colour; pin a shot above everything.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-download"/></svg><div><b>Updates install themselves</b><span>Perch replaces itself and restarts. The new build must be signed by the same key as the running one, or it is refused before anything moves.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-moon"/></svg><div><b>Night mode</b><span>6500K to 2400K via display gamma. Manual or scheduled.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-sun"/></svg><div><b>Brightness</b><span>Per display, including external monitors over any cable. On a shortcut too, in the same sixteenths the Mac’s own keys use — which only ever reach the built-in panel.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-sound"/></svg><div><b>Sound</b><span>Output level and mute, switch between outputs, and see which apps are actually making noise. No per-app sliders: macOS exposes no volume on a process, and the only way round it is shipping an audio driver.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-display"/></svg><div><b>Display modes</b><span>Resolution, refresh rate, presets, arrangement, mirroring, DDC hardware controls.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-layout"/></svg><div><b>Snapping &amp; workspaces</b><span>Drag-to-edge tiling, and saved sets of apps and windows.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-record"/></svg><div><b>Recording &amp; markup</b><span>Region to MP4 or GIF; arrows, boxes, highlighter, pixelate.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-timer"/></svg><div><b>Focus &amp; calendar</b><span>Pomodoro blocks in the menu bar, next meeting with Join.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-menubar"/></svg><div><b>Menu bar hider</b><span>Rarely used icons behind a chevron.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-battery"/></svg><div><b>Battery</b><span>Health as macOS reports it, cycles, condition, a battery saver for Perch itself; charge limit where supported.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-trash"/></svg><div><b>Uninstaller</b><span>The app and its leftovers, to the Trash.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-text"/></svg><div><b>Snippets</b><span>Typed triggers that expand to saved text.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-coffee"/></svg><div><b>Keep awake</b><span>Hold it open, or for 15 minutes to 8 hours with the time left on the row. It can start itself while plugged in, while an app runs, or while the CPU is busy, and let the display sleep while the machine works.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-camera"/></svg><div><b>Screenshots</b><span>A region, window or display. Read its text, pick a colour, or pin it on top.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-text"/></svg><div><b>Snippets</b><span>Type <code>;date</code> and it expands. Off until you want it.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-moon"/></svg><div><b>Night mode</b><span>Warmer colours by hand or on a schedule.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-timer"/></svg><div><b>Focus timer</b><span>A countdown in the menu bar, with your next meeting beside it.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-coffee"/></svg><div><b>Keep awake</b><span>For a set time, or while an app is open or the charger is in.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-battery"/></svg><div><b>Battery</b><span>Health and cycles, and a charge limit on Macs that allow one.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-drive"/></svg><div><b>Disk clean</b><span>Fifteen kinds of cache, plus your own folders. Always to the Trash.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-sparkle"/></svg><div><b>Cleaning modes</b><span>A black screen, a locked keyboard or a frozen trackpad while you wipe.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-sound"/></svg><div><b>Sound</b><span>Switch speakers and microphones, and see which app is making noise.</span></div></div>
     </div>
   </div>
 </section>
 
-<section id="shortcuts">
+<section id="small">
   <div class="wrap">
-    <h2>Shortcuts</h2>
-    <p class="section-sub">Every one of them rebindable in Settings.</p>
-    <div class="scroller" style="max-width:720px;margin:0 auto">
-      <table>
-        <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
-        <tbody>
-          <tr><td><kbd>⌃⌥Space</kbd></td><td>Open the Perch panel</td></tr>
-          <tr><td><kbd>⌘⇧V</kbd></td><td>Clipboard history</td></tr>
-          <tr><td><kbd>⌥Tab</kbd></td><td>Alt-Tab — tap to jump to the last window; hold Option to pick, release to switch</td></tr>
-          <tr><td><kbd>⌃⌥`</kbd></td><td>Searchable window switcher</td></tr>
-          <tr><td><kbd>⌃⌥←</kbd> <kbd>→</kbd></td><td>Left / right half — press again to cycle ⅓, ⅔</td></tr>
-          <tr><td><kbd>⌃⌥↑</kbd> <kbd>↓</kbd></td><td>Top / bottom half</td></tr>
-          <tr><td><kbd>⌃⌥U</kbd> <kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>Quarters — top left, top right, bottom left, bottom right</td></tr>
-      <tr><td><kbd>⌃⌥D</kbd> <kbd>F</kbd> <kbd>G</kbd></td><td>Left / centre / right third</td></tr>
-      <tr><td><kbd>⌃⌥C</kbd></td><td>Centre without resizing</td></tr>
-      <tr><td><kbd>⌃⌥↩</kbd></td><td>Maximize</td></tr>
-          <tr><td><kbd>⌃⌥⌫</kbd></td><td>Restore original size</td></tr>
-          <tr><td><kbd>⌃⌥⇧←</kbd> <kbd>→</kbd></td><td>Move to previous / next display</td></tr>
-          <tr><td><kbd>⌃⌥⇧4</kbd></td><td>Screenshot — stays armed; W window, F display, D delayed, T text, C colour, P pin, A mark up, R record (press again to stop)</td></tr>
-          <tr><td><kbd>⌃⌥⇧P</kbd></td><td>Start / stop a focus block</td></tr>
-          <tr><td><kbd>⌃⌥⇧B</kbd></td><td>Show / hide menu bar icons</td></tr>
-          <tr><td><kbd>⌃⌥=</kbd> <kbd>⌃⌥-</kbd></td><td>Brightness up / down on every display, external ones included</td></tr>
-      <tr><td><kbd>⌃⌥N</kbd></td><td>Night mode</td></tr>
-          <tr><td><kbd>⌃⌥⇧S</kbd></td><td>Screen cleaning</td></tr>
-          <tr><td><kbd>⌃⌥⇧L</kbd></td><td>Keyboard cleaning</td></tr>
-          <tr><td><kbd>⌃⌥⇧T</kbd></td><td>Trackpad cleaning</td></tr>
-        </tbody>
-      </table>
+    <h2>Small on purpose</h2>
+    <p class="section-sub">No account, no telemetry, no paid tier. What it asks of your Mac is short enough to list.</p>
+    <dl class="nums">
+      <div><dt>5 MB</dt><dd>to download</dd></div>
+      <div><dt>0.4%</dt><dd>of one core, in the background</dd></div>
+      <div><dt>0</dt><dd>third-party dependencies</dd></div>
+      <div><dt>MIT</dt><dd>read it, change it, ship it</dd></div>
+    </dl>
+    <p class="fine">Processor use measured on one MacBook Pro with Perch 1.10.2, clipboard history on and the panel closed.</p>
+
+    <div class="caps two" id="privacy">
+      <div class="cap"><svg class="ico"><use href="#i-lock"/></svg><div><b>Your clipboard stays on your Mac</b><span>Only your account can read the files. They are not encrypted, so an app running as you could open them.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-keylock"/></svg><div><b>Keystrokes are never recorded</b><span>Cleaning mode throws them away. Snippets, if you use them, hold the last 48 characters in memory.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-nonet"/></svg><div><b>Two things use the network</b><span>Update checks go to GitHub and the speed test to Cloudflare, when you ask or turn on daily checks.</span></div></div>
+      <div class="cap"><svg class="ico"><use href="#i-shield"/></svg><div><b>Permissions are optional</b><span>Perch asks when a feature needs one. The rest works without it.</span></div></div>
     </div>
+    <p class="fine"><a href="https://github.com/ishanmalu/Perch/blob/main/SECURITY.md">SECURITY.md</a> has the full detail.
+    Any copy can check itself with <code>Perch --selftest</code>.</p>
+  </div>
+</section>
+
+<section id="shortcuts" class="alt">
+  <div class="wrap narrow">
+    <h2>Shortcuts</h2>
+    <p class="section-sub">You can change every one of them in Settings.</p>
+    <div class="scroller"><table><tbody>
+      <tr><td><kbd>⌃⌥Space</kbd></td><td>Open Perch</td></tr>
+      <tr><td><kbd>⌘⇧V</kbd></td><td>Clipboard history</td></tr>
+      <tr><td><kbd>⌥Tab</kbd></td><td>Switch window: tap to jump back, hold to choose</td></tr>
+      <tr><td><kbd>⌃⌥←</kbd> <kbd>→</kbd></td><td>Left or right half, then ⅓ and ⅔</td></tr>
+      <tr><td><kbd>⌃⌥↩</kbd></td><td>Fill the screen</td></tr>
+      <tr><td><kbd>⌃⌥⇧4</kbd></td><td>Screenshot, recording and mark-up</td></tr>
+    </tbody></table></div>
+    <details class="more">
+      <summary>All shortcuts</summary>
+      <div class="scroller"><table><tbody>
+        <tr><td><kbd>⌃⌥`</kbd></td><td>Search windows by title</td></tr>
+        <tr><td><kbd>⌃⌥↑</kbd> <kbd>↓</kbd></td><td>Top or bottom half</td></tr>
+        <tr><td><kbd>⌃⌥U</kbd> <kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>Quarters: top left, top right, bottom left, bottom right</td></tr>
+        <tr><td><kbd>⌃⌥D</kbd> <kbd>F</kbd> <kbd>G</kbd></td><td>Left, centre or right third</td></tr>
+        <tr><td><kbd>⌃⌥C</kbd></td><td>Centre without resizing</td></tr>
+        <tr><td><kbd>⌃⌥⌫</kbd></td><td>Back to the original size</td></tr>
+        <tr><td><kbd>⌃⌥⇧←</kbd> <kbd>→</kbd></td><td>Previous or next display</td></tr>
+        <tr><td><kbd>⌃⌥=</kbd> <kbd>-</kbd></td><td>Brightness, on every display</td></tr>
+        <tr><td><kbd>⌃⌥N</kbd></td><td>Night mode</td></tr>
+        <tr><td><kbd>⌃⌥⇧P</kbd></td><td>Start or stop a focus block</td></tr>
+        <tr><td><kbd>⌃⌥⇧S</kbd></td><td>Clean the screen</td></tr>
+        <tr><td><kbd>⌃⌥⇧L</kbd></td><td>Clean the keyboard</td></tr>
+        <tr><td><kbd>⌃⌥⇧T</kbd></td><td>Clean the trackpad</td></tr>
+        <tr><td><kbd>⌃⌥⇧B</kbd></td><td>Show or hide menu bar icons (macOS 26 and earlier)</td></tr>
+      </tbody></table></div>
+    </details>
   </div>
 </section>
 
 <section id="install">
   <div class="wrap">
     <h2>Install</h2>
-    <p class="section-sub">Free, and takes about a minute.</p>
+    <p class="section-sub">Free, and takes about a minute. Perch is a young project made by one person, so if something
+    breaks, please <a href="https://github.com/ishanmalu/Perch/issues">say so</a>.</p>
 
     <div class="tabs" role="tablist" style="justify-content:center">
       <button class="tab" role="tab" aria-selected="true" data-panel="p-cmd">One command</button>
@@ -1333,8 +1118,8 @@
 <pre>curl -fsSL https://perch.ishanmalu.dev/install.sh -o install.sh
 less install.sh &amp;&amp; bash install.sh</pre>
       <p style="margin-top:16px;color:var(--muted);font-size:14.4px">
-        Then grant Accessibility access under System Settings → Privacy &amp; Security →
-        Accessibility, and press <kbd>⌃⌥Space</kbd>. Updates after this install themselves.
+        Then press <kbd>⌃⌥Space</kbd>. Perch asks for permission when you use something that
+        needs it. Later updates install in place when you press Check.
       </p>
     </div>
 
@@ -1343,7 +1128,7 @@ less install.sh &amp;&amp; bash install.sh</pre>
         <li>
           <h4>Download the DMG</h4>
           <p>Grab the newest <code>Perch-x.y.z.dmg</code> from the releases page.</p>
-          <a class="btn btn-primary" href="https://github.com/ishanmalu/Perch/releases/download/v1.10.1/Perch-1.10.1.dmg" style="margin-top:6px">Download latest release</a>
+          <a class="btn btn-primary" href="https://github.com/ishanmalu/Perch/releases/download/v1.10.2/Perch-1.10.2.dmg" style="margin-top:6px">Download latest release</a>
         </li>
         <li>
           <h4>Drag Perch to Applications</h4>
@@ -1361,9 +1146,9 @@ less install.sh &amp;&amp; bash install.sh</pre>
           longer works for unnotarized apps.</p>
         </li>
         <li>
-          <h4>Grant Accessibility access</h4>
-          <p><b>System Settings → Privacy &amp; Security → Accessibility</b>, then add
-          <code>Perch.app</code>. Needed for window tiling, the switcher, Alt-Tab and the
+          <h4>Allow window control, if you want it</h4>
+          <p>Under <b>System Settings → Privacy &amp; Security</b>, turn on Perch on the
+          <b>Accessibility</b> page. macOS 27.3 calls it <b>System &amp; App Protection Override</b>. Needed for window tiling, the switcher, Alt-Tab and the
           cleaning modes. Perch reads window positions and titles — never window contents.</p>
         </li>
         <li>
@@ -1387,8 +1172,8 @@ brew install --cask perch
 xattr -dr com.apple.quarantine /Applications/Perch.app
 open -a Perch</pre>
       <p style="margin-top:16px;color:var(--muted);font-size:14.4px">
-        Then grant Accessibility access under System Settings → Privacy &amp; Security →
-        Accessibility, and press <kbd>⌃⌥Space</kbd>.
+        Then press <kbd>⌃⌥Space</kbd>. Perch asks for permission when you use something that
+        needs it.
       </p>
     </div>
 
@@ -1404,26 +1189,6 @@ Scripts/install.sh</pre>
         Nothing is downloaded, so there is no quarantine flag to clear.
       </p>
     </div>
-  </div>
-</section>
-
-<section class="alt">
-  <div class="wrap">
-    <h2>Privacy</h2>
-    <p class="section-sub">Perch can see window titles, read the clipboard and intercept keystrokes. That deserves saying plainly.</p>
-    <div class="caps">
-      <div class="cap"><svg class="ico"><use href="#i-keylock"/></svg><div><b>Keystrokes are counted, never recorded</b><span>The cleaning modes discard every event they swallow. Key codes are never stored or logged.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-lock"/></svg><div><b>Clipboard history stays local</b><span>Owner-only permissions. Password managers and credential-shaped strings are skipped.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-nonet"/></svg><div><b>Every network call is one you asked for</b><span>Checking for an update, and downloading it, talk to GitHub. The speed test fetches a block of bytes from Cloudflare when you press Run. Nothing else opens a socket.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-shield"/></svg><div><b>Disk cleaning cannot go rogue</b><span>A path guard rejects system and home directories. Removal is always to the Trash.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-window"/></svg><div><b>Accessibility reads geometry, not content</b><span>Window positions, sizes, titles and app names. Never what is inside a window.</span></div></div>
-      <div class="cap"><svg class="ico"><use href="#i-switch"/></svg><div><b>Window previews are optional</b><span>Captured only while the switcher is open, held in memory, never written to disk.</span></div></div>
-    </div>
-    <p style="margin-top:34px;color:var(--muted);font-size:14.4px;text-align:center">
-      Full detail in <a href="https://github.com/ishanmalu/Perch/blob/main/SECURITY.md">SECURITY.md</a>.
-      Every release ships a checksum, and you can run the built-in checks yourself with
-      <code>Perch --selftest</code>.
-    </p>
   </div>
 </section>
 
@@ -1467,6 +1232,76 @@ Scripts/install.sh</pre>
 </script>
 
 <script>
+/* The clipboard window, working on made-up clips. Same keys as the app. */
+(function () {
+  var q = document.getElementById('clipQuery'), list = document.getElementById('clipList'),
+      view = document.getElementById('clipView'), bar = document.getElementById('clipFilters');
+  if (!q) return;
+  var CLIPS = [
+    { k: 'Text', i: 'i-text', t: 'Thanks for sending this over. It looks good to me.\n\nTwo small things: the dates on page 3 are a week out, and the budget table is missing the travel row.', m: 'Mail · 2 minutes ago' },
+    { k: 'Images', i: 'i-camera', t: 'Boarding pass.png', words: 'Boarding pass Helsinki to London Gate 24 Seat 11A',
+      html: '<div class="clip-pass">Boarding pass<b>HEL → LHR</b>Gate 24 · Seat 11A</div>', m: 'Screenshot · 9 minutes ago · words found in the image' },
+    { k: 'Links', i: 'i-link', t: 'https://github.com/ishanmalu/Perch', m: 'Safari · 14 minutes ago' },
+    { k: 'Text', color: true, t: '#3B82F6', html: '<div class="clip-swatch"></div>#3B82F6', m: 'Figma · 20 minutes ago' },
+    { k: 'Text', i: 'i-text', t: '12 Harbour Street, 00100 Helsinki', m: 'Contacts · 1 hour ago' },
+    { k: 'Text', i: 'i-text', t: 'Meeting moved to 14:30, same room', m: 'Messages · 2 hours ago' }
+  ];
+  var FILTERS = ['All', 'Text', 'Links', 'Images'], filter = 'All', shown = [], at = 0;
+
+  function esc(s) { return s.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function mark(s) {
+    var w = q.value.trim().split(/\s+/)[0];
+    var n = w ? s.toLowerCase().indexOf(w.toLowerCase()) : -1;
+    return n < 0 ? esc(s) : esc(s.slice(0, n)) + '<mark>' + esc(s.slice(n, n + w.length)) + '</mark>' + esc(s.slice(n + w.length));
+  }
+  function draw() {
+    var words = q.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    shown = CLIPS.filter(function (c) {
+      var hay = (c.t + ' ' + (c.words || '') + ' ' + c.m).toLowerCase();
+      return (filter === 'All' || c.k === filter) && words.every(function (w) { return hay.indexOf(w) >= 0; });
+    });
+    at = Math.max(0, Math.min(at, shown.length - 1));
+    list.innerHTML = '';
+    shown.forEach(function (c, i) {
+      var el = document.createElement('div');
+      el.className = 'clip-item'; el.id = 'clip-' + i;
+      el.setAttribute('role', 'option'); el.setAttribute('aria-selected', String(i === at));
+      el.innerHTML = (c.color ? '<u></u>' : '<svg class="ico"><use href="#' + c.i + '"/></svg>')
+        + '<span>' + mark(c.t.split('\n')[0]) + '</span><small>⌘' + (i + 1) + '</small>';
+      el.addEventListener('click', function () { at = i; draw(); });
+      list.appendChild(el);
+    });
+    var c = shown[at];
+    if (!c) {
+      list.innerHTML = '<div class="clip-none">Nothing matches. Try “harbour” or “gate”.</div>';
+      view.innerHTML = '';
+      q.removeAttribute('aria-activedescendant');
+      return;
+    }
+    q.setAttribute('aria-activedescendant', 'clip-' + at);
+    view.innerHTML = '<div>' + (c.html || mark(c.t)) + '</div><p>' + esc(c.m) + '</p>';
+  }
+  FILTERS.forEach(function (f) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = f; b.setAttribute('aria-pressed', String(f === filter));
+    b.addEventListener('click', function () {
+      filter = f; at = 0;
+      bar.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      draw();
+    });
+    bar.appendChild(b);
+  });
+  q.setAttribute('role', 'combobox'); q.setAttribute('aria-expanded', 'true'); q.setAttribute('aria-controls', 'clipList');
+  q.addEventListener('input', function () { at = 0; draw(); });
+  q.addEventListener('keydown', function (e) {
+    var d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (d && shown.length) { e.preventDefault(); at = (at + d + shown.length) % shown.length; draw(); }
+    if (e.key === 'Escape' && q.value) { q.value = ''; at = 0; draw(); }
+  });
+  draw();
+})();
+</script>
+<script>
 /* Animated System panel. Mirrors what the app's System tab does — cycles
    through each metric, moves the trace, and updates the detail underneath.
    The figures are illustrative, not a reading of the visitor's machine.
@@ -1504,6 +1339,11 @@ Scripts/install.sh</pre>
       label: '', type: 'info',
       items: [{ n: 'Read', live: 1 }, { n: 'Write', live: 0.6 },
               { n: 'Used', v: '438 GB' }, { n: 'Capacity', v: '1 TB' }] },
+
+    { key: 'Batt', tint: '#22c55e', base: 82, spark: false,
+      sub: 'on battery', head: function () { return '82%'; }, label: '', type: 'info',
+      items: [{ n: 'Remaining', v: '6 h 10 min' }, { n: 'Health', v: '96%', tone: 'good' },
+              { n: 'Cycles', v: '112' }] },
 
     { key: 'Net', tint: '#14b8a6', base: 38, swing: 26, spark: true,
       sub: '3 active', head: rate, label: 'INTERFACES', type: 'net',
@@ -1563,6 +1403,11 @@ Scripts/install.sh</pre>
     return el;
   }
 
+  function setBar(p, m) {
+    p.value = Math.max(2, Math.min(100, (m.base + wave(t * 0.4, p.seed) * m.swing * 1.3) * p.rank));
+    p.fill.style.width = p.value.toFixed(1) + '%';
+  }
+
   function buildRows(m) {
     rowsEl.innerHTML = '';
     parts = [];
@@ -1574,7 +1419,7 @@ Scripts/install.sh</pre>
                      + '<span class="pc"></span>';
         el.querySelector('.nm').textContent = item.n;
         parts.push({ kind: 'bar', fill: el.querySelector('i'), out: el.querySelector('.pc'),
-                     seed: i * 1.9, value: m.base,
+                     seed: i * 1.9,
                      // Rows read as a ranked list, the way the app sorts them.
                      rank: 1 - i * 0.24 });
       });
@@ -1621,6 +1466,7 @@ Scripts/install.sh</pre>
     GPU:   ['GPU', 'Utilisation read from IOAccelerator, with the renderer and its thermal state.'],
     Mem:   ['Memory', 'Pressure and swap, and which apps hold the pages. Footprints are per app, not per helper.'],
     Disk:  ['Disk', 'Read and write throughput from IOBlockStorageDriver, with free space against capacity.'],
+    Batt:  ['Battery', 'Charge, time remaining, health and cycles, as macOS reports them.'],
     Net:   ['Network', 'Throughput per interface, the Wi-Fi link rate and signal, and a speed test you can run.'],
     Sound: ['Sound', 'Output level, which device it is going to, and what is currently audible. There are no per-app sliders because macOS has none to offer.']
   };
@@ -1654,7 +1500,9 @@ Scripts/install.sh</pre>
     // Force the headline to redraw on the next frame; otherwise it keeps the
     // previous metric's number until the next text tick.
     sinceText = 0;
+    parts.forEach(function (p) { if (p.kind === 'bar') setBar(p, m); });
     draw();
+    drawSpark();
   }
 
   /* One frame of everything that is not the trace. Split out so the
@@ -1716,12 +1564,7 @@ Scripts/install.sh</pre>
       drawSpark();
     }
 
-    parts.forEach(function (p) {
-      if (p.kind !== 'bar') return;
-      p.value = Math.max(2, Math.min(100,
-        (m.base + wave(t * 0.4, p.seed) * m.swing * 1.3) * p.rank));
-      p.fill.style.width = p.value.toFixed(1) + '%';
-    });
+    parts.forEach(function (p) { if (p.kind === 'bar') setBar(p, m); });
 
     // Text updates a few times a second; at 60fps the digits would flicker.
     if (sinceText >= TEXT_EVERY) { sinceText = 0; draw(); }
@@ -1732,16 +1575,9 @@ Scripts/install.sh</pre>
   select(0);
 
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    // One complete static frame — trace included — and stop.
+    // One complete static frame, trace included, and stop.
     t = 1;
-    parts.forEach(function (p) {
-      if (p.kind !== 'bar') return;
-      p.value = Math.max(2, Math.min(100, (METRICS[0].base
-        + wave(t * 0.4, p.seed) * METRICS[0].swing * 1.3) * p.rank));
-      p.fill.style.width = p.value.toFixed(1) + '%';
-    });
-    draw();
-    drawSpark();
+    select(0);
   } else {
     requestAnimationFrame(frame);
     setInterval(function () {
@@ -1932,22 +1768,20 @@ Scripts/install.sh</pre>
   /* ---- Tools tab ---- */
   if (toolGrid) {
     var T = [
-      { n:'Screen Clean',  i:'i-sparkle',  k:'⌃⌥⇧S',
+      { n:'Screen',  i:'i-sparkle',  k:'⌃⌥⇧S',
         d:'Fills every display with black so smudges and dust actually show up. Move the mouse or press ⎋ to exit.' },
-      { n:'Keyboard Clean',i:'i-keyboard', k:'⌃⌥⇧L',
-        d:'Swallows every keystroke so you can wipe the keys without typing into anything. Keys are counted, never recorded.' },
-      { n:'Clipboard',     i:'i-clipboard',k:'⌘⇧V',
-        d:'The last 200 things you copied, searchable. Stored locally, and anything credential-shaped is skipped.' },
+      { n:'Keyboard',i:'i-keyboard', k:'⌃⌥⇧L',
+        d:'Swallows every keystroke so you can wipe the keys without typing into anything. Hold ⎋ to stop early.' },
+      { n:'Trackpad',i:'i-trackpad', k:'⌃⌥⇧T',
+        d:'Freezes the pointer only. The keyboard stays live, so press ⎋ to unlock when you are done wiping.' },
       { n:'Switcher',      i:'i-switch',   k:'⌥Tab',
         d:'Every window rather than every app, in the order you last used them, with live previews. W closes one.' },
-      { n:'Disk Clean',    i:'i-drive',    k:'panel',
-        d:'Caches, logs and old downloads. A path guard refuses system and home directories, and everything goes to the Trash.' },
-      { n:'Trackpad Clean',i:'i-trackpad', k:'⌃⌥⇧T',
-        d:'Freezes the pointer only. The keyboard stays live, so press ⎋ to unlock when you are done wiping.' },
       { n:'Record',        i:'i-record',   k:'⌃⌥⇧4 R',
         d:'Drag a region to record it as an MP4 or a GIF. The menu bar icon turns into a red dot with the time; click it to stop.' },
       { n:'Mark Up',       i:'i-pen',      k:'⌃⌥⇧4 A',
         d:'Capture, then draw arrows and boxes, highlight, or pixelate anything private before you copy or save it.' },
+      { n:'Disk Clean',    i:'i-drive',    k:'panel',
+        d:'Caches, logs and old downloads. A path guard refuses system and home directories, and everything goes to the Trash.' },
       { n:'Uninstall',     i:'i-trash',    k:'panel',
         d:'Choose or drop an app; Perch lists the caches, preferences and containers it left behind and trashes the lot.' }
     ];

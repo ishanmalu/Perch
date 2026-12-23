@@ -39,6 +39,28 @@ final class SnippetStore: ObservableObject {
 
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(snippets), forKey: key) }
 
+    /// Adds a snippet under the first free `;clip` name and returns it.
+    @discardableResult
+    func add(text: String) -> String {
+        let trigger = Self.freeTrigger(in: snippets)
+        snippets.append(Snippet(trigger: trigger, text: text))
+        return trigger
+    }
+
+    /// Pure, self-tested. Never a name another trigger starts with or ends in,
+    /// since one of the two could then not be typed.
+    static func freeTrigger(in list: [Snippet]) -> String {
+        for n in 1... {
+            let name = ";clip\(n)"
+            if !list.contains(where: { !$0.trigger.isEmpty && ($0.trigger.hasPrefix(name) || name.hasPrefix($0.trigger)
+                                                             || $0.trigger.hasSuffix(name) || name.hasSuffix($0.trigger)) }) {
+                return name
+            }
+            if n > 9_999 { return name }
+        }
+        return ";clip"
+    }
+
     func sync() { Prefs.shared.snippetsEnabled ? start() : stop() }
 
     func start() {
@@ -120,7 +142,7 @@ final class SnippetStore: ObservableObject {
             let ours = pb.changeCount
             // Marked transient so Perch's own clipboard history skips it.
             pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
-            Self.tap(CGKeyCode(kVK_ANSI_V), flags: .maskCommand, source: src)
+            Self.tap(CGKeyCode(KeyNames.code(for: "v") ?? UInt32(kVK_ANSI_V)), flags: .maskCommand, source: src)
 
             // Put back whatever the user had copied.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {

@@ -70,13 +70,27 @@ enum AX {
     /// One message that tells the truth for whichever state we are in.
     static func accessibilityMessage(feature: String) -> (String, String) {
         if trustLikelyStale {
-            return ("Accessibility needs re-granting",
+            return ("Perch needs to be allowed again",
                     "Perch was updated, which macOS treats as a new app. Remove Perch under "
-                    + "System Settings → Privacy & Security → Accessibility with the − button, "
+                    + "System Settings → Privacy & Security → \(SystemSettings.controlPermission) with the − button, "
                     + "then add it again. The toggle may already look switched on.")
         }
-        return ("Accessibility access needed",
-                "\(feature) Enable Perch under System Settings → Privacy & Security → Accessibility.")
+        return ("Perch needs your permission",
+                "\(feature) Turn on Perch under Privacy & Security → \(SystemSettings.controlPermission).")
+    }
+
+    private typealias GetWindowFn = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+
+    /// Private, but the only exact link from an AX window to its CGWindowID;
+    /// AltTab and yabai have relied on it for years. Resolved at runtime so a
+    /// macOS without it falls back to matching by frame and title.
+    private static let getWindow: GetWindowFn? = dlsym(dlopen(nil, RTLD_NOW), "_AXUIElementGetWindow")
+        .map { unsafeBitCast($0, to: GetWindowFn.self) }
+
+    static func windowID(of el: AXUIElement) -> CGWindowID? {
+        var id = CGWindowID(0)
+        guard let getWindow, getWindow(el, &id) == .success, id != 0 else { return nil }
+        return id
     }
 
     static func copyValue(_ el: AXUIElement, _ attr: String) -> CFTypeRef? {
@@ -175,7 +189,11 @@ enum AX {
 
     /// Caps every AX call process-wide, so stray calls elsewhere (focused
     /// window, raise, titles) can't stall the UI on an unresponsive app either.
-    private static let installGlobalTimeout: Void = {
+    private static let installGlobalTimeout: Void = resetGlobalTimeout()
+
+    /// Setting a timeout on the system-wide element changes it for the whole
+    /// process, so anything that lowers it briefly has to put it back.
+    static func resetGlobalTimeout() {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.0)
-    }()
+    }
 }

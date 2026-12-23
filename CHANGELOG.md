@@ -4,6 +4,65 @@ All notable changes to Perch. Versions follow [semver](https://semver.org),
 and each heading below corresponds to a published
 [release](https://github.com/ishanmalu/Perch/releases).
 
+## [1.10.2] — 2026-12-24
+
+A new clipboard, and a long list of repairs.
+
+### Added
+- **Clipboard history, rebuilt.** A real search field, a full preview beside the
+  list, and filters for pinned, text, links, images and files.
+- Paste with formatting, or press ⇧↩ for plain text. ⌘C copies without pasting.
+- **Paste several clips** at once, or one at a time with each ⌘V.
+- **Search the words in copied images.** They are read on your Mac.
+- Edit a clip, save it as a snippet, or paste it changed: one line, upper or
+  lower case, formatted JSON, or a link without tracking.
+- Deleting and clearing clips can be undone.
+- **Search in Settings.** Type what you want to change and its page opens.
+- Opening Perch again shows its panel, and Perch tells you when its menu bar icon
+  isn't showing.
+
+### Changed
+- Permission messages use the name your version of macOS uses. macOS 27.3 calls it
+  System & App Protection Override.
+- Perch no longer mentions a missing permission at every launch, only when one
+  you had granted is lost.
+- **Disk clean:** Xcode archives are off until you turn them on, the Trash is no
+  longer a target, and folders that hold app data are refused.
+- **Uninstaller:** waits for the app to quit. If it doesn't, nothing is moved.
+- **Night mode:** switching it by hand lasts until the schedule next changes,
+  instead of turning the schedule off.
+- A new resolution becomes permanent only once you press Keep.
+- **Menu bar icon hiding is off on macOS 27**, where it no longer works. Settings links
+  to Apple's own page for it instead.
+- CPU per app is shown the way Activity Monitor shows it.
+
+### Fixed
+- One unreadable clip could empty the whole clipboard history. Damaged entries are
+  now skipped and the original file is kept.
+- Copies made while recording was off were saved when it was turned back on, and
+  copying the same thing again after pasting it was missed.
+- Large images froze Perch for a moment when copied. Old clips now expire without a
+  restart, and more password managers' privacy markers are respected.
+- Picking a clip without permission to paste did nothing visible. It now says it was
+  copied.
+- ⌘C, ⌘V, ⌘A and ⌘Z didn't work in Perch's own text fields.
+- A failed GIF conversion deleted the recording, and quitting during one lost it.
+- CPU use per app read about forty times too low on Apple silicon.
+- Keyboard cleaning let media keys and trackpad gestures through, and holding Esc
+  didn't unlock it with Key Repeat off.
+- The switcher could raise the wrong window of an app, and a rebound ⌥⇥ didn't hold.
+- Undo went back to the wrong place after a window's title changed.
+- Dimming could be left on screen after unplugging a monitor, and appeared in
+  screenshots.
+- Keep-awake triggers didn't work until the panel had been opened, and turned
+  themselves back on after being switched off.
+- The charge limit could say it was on when its helper wasn't running.
+- **Closing the panel didn't stop its readings**, so Perch kept using about 5% of a core
+  until you quit it. The Settings and welcome windows had the same fault.
+- Core numbers above 9 wrapped onto two lines in the System tab.
+- Memory pressure, network and disk rates, and speed test failures are reported
+  correctly.
+
 ## [1.10.1] — 2026-11-16
 
 Faster, calmer, and easier on the battery.

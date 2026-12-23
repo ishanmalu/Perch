@@ -30,10 +30,17 @@ enum SystemMetric: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Tabs this Mac can fill: a desktop has no battery to show.
-    static var available: [SystemMetric] {
-        allCases.filter { $0 != .battery || BatteryInfo.read() != nil }
+    /// The full word, for VoiceOver.
+    var spoken: String {
+        switch self {
+        case .cpu: return "CPU"
+        case .gpu: return "GPU"
+        default: return rawValue.capitalized
+        }
     }
+
+    /// Tabs this Mac can fill: a desktop has no battery to show.
+    static let available = allCases.filter { $0 != .battery || BatteryInfo.isPresent }
 }
 
 /// The System tab: pick a metric, see it in detail.
@@ -121,6 +128,8 @@ struct SystemDetailView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(item.spoken)
+                .accessibilityAddTraits(metric == item ? .isSelected : [])
             }
         }
         .padding(3)
@@ -159,7 +168,7 @@ struct SystemDetailView: View {
         switch metric {
         case .cpu: return String(format: "%.0f%%", s.cpuUsed)
         case .gpu: return hardware.gpuUsage.map { String(format: "%.0f%%", $0) } ?? "—"
-        case .memory: return SystemMonitor.bytes(s.memUsed)
+        case .memory: return SystemMonitor.memory(s.memUsed)
         case .disk: return SystemMonitor.bytes(s.diskFree)
         case .battery: return batteryInfo.map { "\($0.percent)%" } ?? "—"
         case .network:
@@ -175,7 +184,7 @@ struct SystemDetailView: View {
         switch metric {
         case .cpu: return String(format: "%.0f%% system · %d cores", s.cpuSystem, hardware.cores.count)
         case .gpu: return hardware.gpuName ?? "no reading"
-        case .memory: return "of \(SystemMonitor.bytes(s.memTotal))"
+        case .memory: return "of \(SystemMonitor.memory(s.memTotal))"
         case .disk: return "free of \(SystemMonitor.bytes(s.diskTotal))"
         case .battery:
             guard let b = batteryInfo else { return "reading…" }
@@ -261,6 +270,7 @@ struct SystemDetailView: View {
                                 .frame(width: 15)
                         }
                         .help(audio.muted ? "Unmute" : "Mute")
+                        .accessibilityLabel(audio.muted ? "Unmute" : "Mute")
 
                         if RenderMode.isActive || !audio.volumeSettable {
                             StaticSlider(value: audio.volume)
@@ -268,6 +278,8 @@ struct SystemDetailView: View {
                             Slider(value: Binding(get: { audio.volume },
                                                   set: { audio.setVolume($0) }), in: 0...1)
                                 .controlSize(.mini)
+                                .accessibilityLabel("Output volume")
+                                .accessibilityValue("\(Int(audio.volume * 100)) percent")
                         }
                         Text("\(Int(audio.volume * 100))")
                             .font(Theme.Font.numeric).foregroundStyle(.secondary)
@@ -300,6 +312,8 @@ struct SystemDetailView: View {
                                     Spacer(minLength: 0)
                                 }
                             }
+                            .accessibilityLabel(device.name)
+                            .accessibilityAddTraits(device == audio.currentDevice ? .isSelected : [])
                         }
                     }
                 }
@@ -325,6 +339,8 @@ struct SystemDetailView: View {
                                     Spacer(minLength: 0)
                                 }
                             }
+                            .accessibilityLabel(device.name)
+                            .accessibilityAddTraits(device == audio.currentInput ? .isSelected : [])
                         }
                     }
                 }
@@ -370,7 +386,8 @@ struct SystemDetailView: View {
                             Text("\(core.id)")
                                 .font(.system(size: 10, design: .monospaced))
                                 .foregroundStyle(.tertiary)
-                                .frame(width: 12, alignment: .trailing)
+                                .lineLimit(1).fixedSize()   // cores past 9 have two digits
+                                .frame(width: 14, alignment: .trailing)
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(Color.primary.opacity(0.09))
@@ -426,13 +443,13 @@ struct SystemDetailView: View {
         return Card(padding: 9) {
             VStack(spacing: 6) {
                 InfoRow(symbol: "memorychip", title: "Pressure",
-                        value: "\(Int(s.memPressure * 100))%",
-                        tint: s.memPressure > 0.8 ? .red : (s.memPressure > 0.6 ? .orange : .green))
+                        value: s.memPressure.title,
+                        tint: s.memPressure == .critical ? .red : s.memPressure == .warning ? .orange : .green)
                 InfoRow(symbol: "arrow.left.arrow.right.square", title: "Swap used",
-                        value: SystemMonitor.bytes(s.swapUsed),
+                        value: SystemMonitor.memory(s.swapUsed),
                         tint: s.swapUsed > 2_000_000_000 ? .orange : .secondary)
                 InfoRow(symbol: "square.stack.3d.up", title: "Total",
-                        value: SystemMonitor.bytes(s.memTotal), tint: .green)
+                        value: SystemMonitor.memory(s.memTotal), tint: .green)
                 temperatureRow(.memory)
             }
         }
@@ -509,7 +526,7 @@ struct SystemDetailView: View {
                         InfoRow(symbol: "antenna.radiowaves.left.and.right", title: "Signal",
                                 value: "\(link.rssi) dBm · SNR \(link.snr) dB", tint: .secondary)
                         InfoRow(symbol: "dot.radiowaves.left.and.right", title: "Channel",
-                                value: "\(link.channel) · \(link.band) · \(link.widthMHz) MHz",
+                                value: "\(link.channel) · \(link.band)" + (link.widthMHz > 0 ? " · \(link.widthMHz) MHz" : ""),
                                 tint: .secondary)
                         InfoRow(symbol: "wifi", title: link.standard,
                                 value: link.security, tint: .secondary)
@@ -528,7 +545,7 @@ struct SystemDetailView: View {
                     ForEach(hardware.interfaces.prefix(4)) { iface in
                         VStack(spacing: 2) {
                             HStack(spacing: 7) {
-                                Image(systemName: iface.name == "Wi-Fi" ? "wifi" : "cable.connector")
+                                Image(systemName: iface.isWiFi ? "wifi" : "cable.connector")
                                     .font(.system(size: 10)).foregroundStyle(.teal).frame(width: 14)
                                 Text(iface.name).font(Theme.Font.body).foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -611,12 +628,21 @@ struct SystemDetailView: View {
                             }
                             Spacer(minLength: 4)
                             Text(byMemory
-                                 ? (group.isSystem ? "—" : SystemMonitor.bytes(group.memory))
+                                 ? (group.isSystem ? "—" : SystemMonitor.memory(group.memory))
                                  : String(format: "%.2f%%", group.cpu))
                                 .font(.system(size: 10, design: .monospaced))
                                 .foregroundStyle(.secondary)
+                                .help(byMemory ? "" : "Of one core, as in Activity Monitor: 100% is one core fully busy.")
                         }
                         .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
+                        .accessibilityActions {
+                            // The right-click menu, for anyone not using a mouse.
+                            if !group.isSystem {
+                                Button("Quit") { quit(group, force: false) }
+                                Button("Force Quit") { pendingKill = group }
+                            }
+                        }
                         .contextMenu {
                             if group.isSystem {
                                 Text("System processes cannot be ended from here")

@@ -101,12 +101,14 @@ struct MainPanelView: View {
             syncSampling()
         }
         .onChange(of: tab) { _, _ in syncSampling() }
-        .onDisappear {
-            SystemMonitor.shared.setVisible(false)
-            HardwareStats.shared.stop()
-            ProcessMonitor.shared.stop()
-            AudioControl.shared.stop()
-        }
+        .onDisappear { Self.stopReadings() }
+    }
+
+    static func stopReadings() {
+        SystemMonitor.shared.setVisible(false)
+        HardwareStats.shared.stop()
+        ProcessMonitor.shared.stop()
+        AudioControl.shared.stop()
     }
 
     /// Per-core, GPU and per-process sampling walks a lot of kernel structures,
@@ -595,7 +597,7 @@ struct MainPanelView: View {
                 // Every tool closes the panel first, so nothing it opens ends
                 // up behind (or underneath) the popover.
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
-                    tool("sparkles.tv", "Screen Clean", .cyan,
+                    tool("sparkles.tv", "Screen", .cyan,
                          help: Self.withShortcut("Black out the screen for wiping", "screenClean")) {
                         ScreenCleaner.shared.start()
                     }

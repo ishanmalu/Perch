@@ -17,6 +17,7 @@ final class Permissions: ObservableObject {
 
     private var timer: Timer?
     private var watchers = 0
+    var isWatching: Bool { timer != nil }
     private var observer: Any?
 
     private init() {
@@ -51,15 +52,9 @@ final class Permissions: ObservableObject {
 
     var calendarGranted: Bool { calendar == .fullAccess }
 
-    static func openPane(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     func grantAccessibility() {
         // Shows the system prompt the first time; after that it only opens the pane.
-        if !AX.isTrusted(prompt: true) { Self.openPane("Privacy_Accessibility") }
+        if !AX.isTrusted(prompt: true) { SystemSettings.openPrivacy(SystemSettings.controlPane) }
     }
 
     func grantScreenRecording() {
@@ -71,7 +66,7 @@ final class Permissions: ObservableObject {
             Prefs.shared.calendarEnabled = true
             CalendarPeek.shared.requestAccess()
         } else {
-            Self.openPane("Privacy_Calendars")
+            SystemSettings.openPrivacy("Privacy_Calendars")
         }
     }
 }
@@ -84,18 +79,18 @@ struct PermissionRows: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row("Accessibility", "hand.raised.fill", .blue,
-                "Window tiling, snapping, the switcher, keyboard cleaning and paste-on-pick.",
-                granted: permissions.accessibility, required: true) { permissions.grantAccessibility() }
+            row(SystemSettings.controlPermission, "hand.raised.fill", .blue,
+                "Lets Perch move windows, switch between them, lock the keyboard for cleaning and paste a clip for you.",
+                granted: permissions.accessibility) { permissions.grantAccessibility() }
             Divider()
             row("Screen Recording", "rectangle.dashed.badge.record", .red,
-                "Live switcher thumbnails, screenshots and screen recording.",
-                granted: permissions.screenRecording, required: false) { permissions.grantScreenRecording() }
+                "Used for screenshots, recording and previews in the switcher.",
+                granted: permissions.screenRecording) { permissions.grantScreenRecording() }
             if includeCalendar {
                 Divider()
                 row("Calendar", "calendar", .orange,
                     "Shows your next meeting with a Join button beside the focus timer.",
-                    granted: permissions.calendarGranted, required: false) { permissions.grantCalendar() }
+                    granted: permissions.calendarGranted) { permissions.grantCalendar() }
             }
         }
         .onAppear { permissions.startWatching() }
@@ -103,16 +98,11 @@ struct PermissionRows: View {
     }
 
     private func row(_ title: String, _ symbol: String, _ tint: Color, _ purpose: String,
-                     granted: Bool, required: Bool, grant: @escaping () -> Void) -> some View {
+                     granted: Bool, grant: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
             GlyphBadge(symbol: symbol, tint: tint, size: 26).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).font(.system(size: 12.5, weight: .medium))
-                    if !required {
-                        Text("Optional").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
+                Text(title).font(.system(size: 12.5, weight: .medium))
                 Text(purpose).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -150,6 +140,7 @@ final class OnboardingWindow {
         w.center()
         w.isReleasedWhenClosed = false
         window = w
+        w.releaseContentOnClose { [weak self] in self?.window = nil }
         // Seen once is enough; it stays one click away in the status menu.
         Prefs.shared.onboardingDone = true
         NSApp.activate(ignoringOtherApps: true)
@@ -183,7 +174,7 @@ private struct OnboardingView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Welcome to Perch").font(.title2.weight(.semibold))
-                    Text("A few permissions make everything work. You can change any of this later in Settings.")
+                    Text("Everything here is optional. Skip it, and Perch asks when you use something that needs it.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }

@@ -55,7 +55,8 @@ final class Workspaces: ObservableObject {
 
     func captureCurrent(named name: String) {
         guard AX.isTrusted(prompt: true) else {
-            Notifier.show("Accessibility needed", "Workspaces read window positions through Accessibility.")
+            let (title, body) = AX.accessibilityMessage(feature: "Workspaces need to see and move your windows.")
+            Notifier.needsPermission(title, body, pane: SystemSettings.controlPane)
             return
         }
         var perApp: [pid_t: Int] = [:]
@@ -91,41 +92,63 @@ final class Workspaces: ObservableObject {
         guard !restoring else { return }
         restoring = true
         let bundles = Array(Set(ws.placements.map(\.bundleID)))
+        var launched: Set<String> = []
         if ws.launchApps {
             for b in bundles where NSRunningApplication.runningApplications(withBundleIdentifier: b).isEmpty {
                 guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b) else { continue }
                 let cfg = NSWorkspace.OpenConfiguration()
                 cfg.activates = false
                 NSWorkspace.shared.openApplication(at: url, configuration: cfg)
+                launched.insert(b)
             }
         }
         // Freshly launched apps take a moment to open their windows. Retry a
         // few times, placing whatever has appeared each pass.
-        place(ws, attempt: 0)
+        place(ws, pending: ws.placements, placed: [], launched: launched, attempt: 0)
     }
 
-    private func place(_ ws: Workspace, attempt: Int) {
-        var missing = 0
+    /// Each window is placed once and then left alone. Placing them all again
+    /// on every pass would snap back anything the user moved in the meantime.
+    private func place(_ ws: Workspace, pending: [Workspace.Placement], placed: [AXUIElement],
+                       launched: Set<String>, attempt: Int) {
+        var placed = placed
+        var missing: [Workspace.Placement] = []
+        var worthWaiting = false
         let windowsByPID = Dictionary(grouping: WindowManager.shared.orderedWindows(), by: \.pid)
-        for p in ws.placements {
-            guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: p.bundleID).first,
-                  let wins = windowsByPID[app.processIdentifier], p.index < wins.count else {
-                missing += 1; continue
+        for (bundle, placements) in Dictionary(grouping: pending, by: \.bundleID) {
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first
+            let all = app.flatMap { windowsByPID[$0.processIdentifier] } ?? []
+            let free = all.filter { w in !placed.contains { CFEqual($0, w.element) } }
+            let split = Self.split(placements, windows: free.count)
+            for (p, win) in zip(split.ready, free) {
+                guard let screen = p.display.flatMap(DisplayKey.screen(for:)) ?? NSScreen.main ?? NSScreen.screens.first
+                else { continue }
+                WindowManager.shared.place(win, pane: p.pane, on: screen)
+                placed.append(win.element)
             }
-            let screen = p.display.flatMap { key in NSScreen.screens.first { $0.displayID.map(DisplayKey.init) == key } }
-                ?? NSScreen.main ?? NSScreen.screens[0]
-            WindowManager.shared.place(wins[p.index], pane: p.pane, on: screen)
+            missing += split.missing
+            // An app that was already open won't grow the windows it had when
+            // saved; only wait for ones still starting, or too busy to answer.
+            if !split.missing.isEmpty, launched.contains(bundle) || (app != nil && all.isEmpty) { worthWaiting = true }
         }
-        if missing > 0 && attempt < 6 {
+        if worthWaiting && attempt < 6 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                self?.place(ws, attempt: attempt + 1)
+                self?.place(ws, pending: missing, placed: placed, launched: launched, attempt: attempt + 1)
             }
             return
         }
         restoring = false
         Notifier.show("“\(ws.name)” restored",
-                      missing > 0 ? "\(missing) window\(missing == 1 ? "" : "s") didn't open in time." : nil,
+                      missing.isEmpty ? nil : "\(missing.count) saved window\(missing.count == 1 ? " isn't" : "s aren't") open.",
                       duration: 2)
+    }
+
+    /// Pure, self-tested: front-most saved windows are matched first, the rest
+    /// wait for windows that haven't opened yet.
+    static func split(_ placements: [Workspace.Placement], windows: Int)
+        -> (ready: [Workspace.Placement], missing: [Workspace.Placement]) {
+        let sorted = placements.sorted { $0.index < $1.index }
+        return (Array(sorted.prefix(windows)), Array(sorted.dropFirst(windows)))
     }
 
     private func screensChanged() {
@@ -141,6 +164,6 @@ final class Workspaces: ObservableObject {
 
     /// Pure, self-tested: the workspace to auto-restore for a display set.
     static func autoMatch(_ list: [Workspace], connected: Set<DisplayKey>) -> Workspace? {
-        list.first { $0.autoRestore && $0.displays == connected }
+        list.first { $0.autoRestore && DisplayKey.sameDesk(Array($0.displays), Array(connected)) }
     }
 }

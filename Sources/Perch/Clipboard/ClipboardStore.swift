@@ -1,280 +1,304 @@
 import AppKit
 import Combine
-import CryptoKit
+import ImageIO
 
-struct ClipItem: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable { case text, url, color, image, file }
-
-    var id = UUID()
-    var kind: Kind
-    var text: String            // preview / payload for text kinds
-    var imageFile: String?      // filename inside the images directory
-    var sourceApp: String?      // bundle id
-    var sourceName: String?
-    var date: Date
-    var pinned: Bool = false
-    var hash: String
-    /// Copied files as separate absolute paths. Older history stored them
-    /// newline-joined in `text`, which a newline in a file name could split.
-    var filePaths: [String]? = nil
-
-    var preview: String {
-        switch kind {
-        case .image: return "Image"
-        default: return text.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-    }
-
-    var symbol: String {
-        switch kind {
-        case .text: return "text.alignleft"
-        case .url: return "link"
-        case .color: return "paintpalette"
-        case .image: return "photo"
-        case .file: return "doc"
-        }
-    }
-}
-
-/// Polls NSPasteboard and keeps a persisted, de-duplicated history.
+/// Watches the clipboard and keeps a persisted, de-duplicated history.
+///
+/// The list lives on the main thread. Encoding, image work and disk access
+/// happen on `ClipFiles`' queue.
 final class ClipboardStore: ObservableObject {
-    static let shared = ClipboardStore()
+    /// Test and rendering runs get an empty folder and a private clipboard, so
+    /// they can never read or change someone's real history.
+    static let shared: ClipboardStore = {
+        guard RenderMode.isActive || CommandLine.arguments.contains("--try-clipboard") else {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            return ClipboardStore(dir: base.appendingPathComponent("Perch", isDirectory: true), pasteboard: .general)
+        }
+        return ClipboardStore(dir: FileManager.default.temporaryDirectory
+            .appendingPathComponent("perch-test-\(UUID().uuidString)", isDirectory: true), pasteboard: .withUniqueName())
+    }()
 
     @Published private(set) var items: [ClipItem] = []
+    /// Clips just removed, still recoverable for a few seconds.
+    @Published private(set) var removed: [ClipItem] = []
+
+    let files: ClipFiles
 
     private var timer: Timer?
-    private var lastChangeCount = NSPasteboard.general.changeCount
-    /// Set when we write to the pasteboard ourselves so we don't re-record it.
-    private var selfCopyHash: String?
+    private var expiryTimer: Timer?
+    private let pasteboard: NSPasteboard
+    private var lastChangeCount: Int
+    private var appObserver: NSObjectProtocol?
+    /// Every app that was in front since the last look at the clipboard.
+    private var recentApps: Set<String> = []
+    private var pendingSave: DispatchWorkItem?
+    private var forget: DispatchWorkItem?
+    private var readingText = false
 
-    private let dir: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Perch", isDirectory: true)
-        try? FileManager.default.createDirectory(
-            at: base.appendingPathComponent("images"),
-            withIntermediateDirectories: true,
-            // Clipboard history is plaintext by nature; keep it owner-only.
-            attributes: [.posixPermissions: 0o700])
-        for dir in [base, base.appendingPathComponent("images")] {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        }
-        return base
-    }()
-    private var storeURL: URL { dir.appendingPathComponent("clipboard.json") }
-    private var imagesDir: URL { dir.appendingPathComponent("images", isDirectory: true) }
-
-    private init() {
-        load()
-        pruneExpired()
-        tightenExistingPermissions()
-    }
-
-    /// Images written before permissions were enforced are still on disk at
-    /// 0644; bring them in line rather than leaving a mixed store.
-    private func tightenExistingPermissions() {
-        let fm = FileManager.default
-        for dir in [dir, imagesDir] {
-            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        }
-        guard let files = try? fm.contentsOfDirectory(atPath: imagesDir.path) else { return }
-        for file in files {
-            try? fm.setAttributes([.posixPermissions: 0o600],
-                                  ofItemAtPath: imagesDir.appendingPathComponent(file).path)
-        }
+    init(dir: URL, pasteboard: NSPasteboard) {
+        self.pasteboard = pasteboard
+        lastChangeCount = pasteboard.changeCount
+        files = ClipFiles(dir: dir)
+        items = files.load()
+        removeExpired()
+        // The app can run for weeks, so expiry can't be left to the next launch.
+        let t = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.removeExpired() }
+        t.tolerance = 600
+        RunLoop.main.add(t, forMode: .common)
+        expiryTimer = t
     }
 
     // MARK: - Lifecycle
 
     func start() {
-        stop()
-        guard Prefs.shared.clipboardEnabled else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: EnergySaver.shared.isActive ? 2 : 0.75, repeats: true) { [weak self] _ in
-            self?.poll()
+        guard Prefs.shared.clipboardEnabled else { stop(); return }
+        let wasRunning = timer != nil
+        timer?.invalidate()
+        // What was copied while recording was off stays unrecorded. A restart
+        // to change the interval must not skip a copy, so only then reset.
+        if !wasRunning { lastChangeCount = pasteboard.changeCount }
+        noteFrontApp()
+        if appObserver == nil {
+            appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                    self?.noteFrontApp()
+                }
         }
-        timer?.tolerance = 0.25   // let macOS coalesce wake-ups
-        RunLoop.main.add(timer!, forMode: .common)
+        let t = Timer(timeInterval: EnergySaver.shared.isActive ? 2 : 0.75, repeats: true) { [weak self] _ in self?.poll() }
+        t.tolerance = 0.25   // let macOS coalesce wake-ups
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        readNextImage()
     }
 
-    func stop() { timer?.invalidate(); timer = nil }
+    func stop() {
+        timer?.invalidate(); timer = nil
+        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
+        appObserver = nil
+        recentApps = []
+    }
+
+    /// Finishes pending writes. Called on quit.
+    func flush() {
+        forgetRemoved()
+        pendingSave?.cancel(); pendingSave = nil
+        let list = items
+        files.queue.sync { files.write(list) }
+    }
+
+    /// Non-nil when the user has told macOS not to let Perch read copies.
+    /// The default state is left alone: macOS does not block it today.
+    static var accessProblem: String? {
+        guard #available(macOS 15.4, *) else { return nil }
+        switch NSPasteboard.general.accessBehavior {
+        case .alwaysDeny: return "macOS is not letting Perch see what you copy."
+        case .ask: return "macOS asks each time Perch looks at the clipboard."
+        default: return nil
+        }
+    }
 
     // MARK: - Capture
 
-    private func poll() {
-        let pb = NSPasteboard.general
+    private func noteFrontApp() {
+        if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier { recentApps.insert(id) }
+    }
+
+    func poll() {
+        let pb = pasteboard
+        noteFrontApp()
+        let recent = recentApps
+        let front = NSWorkspace.shared.frontmostApplication
+        recentApps = front?.bundleIdentifier.map { [$0] } ?? []
+
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
+        PasteQueue.shared.clipboardChanged()
 
-        // Respect the community convention for "don't record this".
-        if pb.types?.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) == true { return }
-        if pb.types?.contains(NSPasteboard.PasteboardType("org.nspasteboard.TransientType")) == true { return }
+        let types = pb.types?.map(\.rawValue) ?? []
+        guard !ClipCapture.isPrivate(types) else { return }
+        let declared = pb.string(forType: ClipCapture.sourceType)
+        guard !ClipCapture.isIgnored(recentApps: recent, source: declared,
+                                     ignored: Prefs.shared.clipboardIgnoredApps) else { return }
 
-        let front = NSWorkspace.shared.frontmostApplication
-        if let bid = front?.bundleIdentifier, Prefs.shared.clipboardIgnoredApps.contains(bid) { return }
+        let id = declared ?? front?.bundleIdentifier
+        let name = declared.flatMap { d in
+            NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == d }?.localizedName
+        } ?? front?.localizedName
+        record(pb, sourceApp: id, sourceName: name)
+    }
 
-        guard var item = read(pb) else { return }
-        if Prefs.shared.clipboardSkipSecrets, item.kind != .image, Self.looksSecret(item.text) {
-            Notifier.show("Skipped a copied secret", "It looked like a key or token, so Perch did not store it.", duration: 2)
+    private func record(_ pb: NSPasteboard, sourceApp: String?, sourceName: String?) {
+        if let urls = pb.readObjects(forClasses: [NSURL.self]) as? [URL], let first = urls.first, first.isFileURL {
+            let paths = urls.filter(\.isFileURL).map(\.path)
+            let text = paths.joined(separator: "\n")
+            insert(ClipItem(kind: .file, text: text, sourceApp: sourceApp, sourceName: sourceName,
+                            date: Date(), hash: ClipFiles.digest(text), filePaths: paths))
             return
         }
-        if item.hash == selfCopyHash { selfCopyHash = nil; return }
 
-        item.sourceApp = front?.bundleIdentifier
-        item.sourceName = front?.localizedName
-        insert(item)
-    }
-
-    private func read(_ pb: NSPasteboard) -> ClipItem? {
-        if let urls = pb.readObjects(forClasses: [NSURL.self]) as? [URL], let first = urls.first, first.isFileURL {
-            let paths = urls.map(\.path)
-            let text = paths.joined(separator: "\n")
-            return ClipItem(kind: .file, text: text, date: Date(), hash: Self.digest(text), filePaths: paths)
-        }
-        if let s = pb.string(forType: .string), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            var kind = ClipItem.Kind.text
-            if let u = URL(string: trimmed), u.scheme?.hasPrefix("http") == true, !trimmed.contains(" ") { kind = .url }
-            else if Self.isColor(trimmed) { kind = .color }
-            return ClipItem(kind: kind, text: s, date: Date(), hash: Self.digest(s))
-        }
-        if Prefs.shared.clipboardStoreImages,
-           let data = pb.data(forType: .tiff) ?? pb.data(forType: .png) {
-            let h = Self.digest(data)
-            let name = "\(h).png"
-            let url = imagesDir.appendingPathComponent(name)
-            if !FileManager.default.fileExists(atPath: url.path) {
-                if let rep = NSBitmapImageRep(data: data),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    try? png.write(to: url)
-                    // Match the history file: clipboard images are user data.
-                    try? FileManager.default.setAttributes([.posixPermissions: 0o600],
-                                                           ofItemAtPath: url.path)
-                } else { return nil }
+        if let s = pb.string(forType: .string), s.contains(where: { !$0.isWhitespace }) {
+            guard s.utf8.count <= ClipCapture.maxTextBytes else { return }
+            if Prefs.shared.clipboardSkipSecrets, ClipCapture.looksSecret(s) {
+                Notifier.show("Skipped a copied secret", "It looked like a key or token, so Perch did not store it.", duration: 2)
+                return
             }
-            return ClipItem(kind: .image, text: "Image", imageFile: name, date: Date(), hash: h)
-        }
-        return nil
-    }
-
-    /// Content that is almost certainly a credential. Cheap, deliberately narrow
-    /// patterns — this is a safety net, not a DLP engine.
-    static func looksSecret(_ s: String) -> Bool {
-        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, t.count < 8000 else { return false }
-        if t.contains("-----BEGIN") && t.contains("PRIVATE KEY") { return true }
-        let prefixes = ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "xoxb-", "xoxp-",
-                        "AKIA", "ASIA", "AIza", "SG.", "sk_live_", "pk_live_", "rk_live_",
-                        "npm_", "glpat-", "dop_v1_", "shpat_", "hf_"]
-        if prefixes.contains(where: { t.hasPrefix($0) }) && !t.contains(" ") { return true }
-        // Bare JWTs.
-        if t.hasPrefix("eyJ"), t.split(separator: ".").count == 3, !t.contains(" ") { return true }
-        return false
-    }
-
-    private static func isColor(_ s: String) -> Bool {
-        let hex = s.hasPrefix("#") ? String(s.dropFirst()) : s
-        return (hex.count == 6 || hex.count == 8) && hex.allSatisfy { $0.isHexDigit }
-            && s.hasPrefix("#")
-    }
-
-    private func insert(_ item: ClipItem) {
-        DispatchQueue.main.async {
-            var list = self.items
-            // Re-copying something already in history floats it to the top.
-            if let idx = list.firstIndex(where: { $0.hash == item.hash }) {
-                var existing = list.remove(at: idx)
-                existing.date = Date()
-                list.insert(existing, at: 0)
-            } else {
-                list.insert(item, at: 0)
+            var item = ClipItem(kind: ClipCapture.kind(of: s), text: s, sourceApp: sourceApp, sourceName: sourceName,
+                                date: Date(), hash: ClipFiles.digest(s))
+            var formats: [String: Data] = [:]
+            for type in ClipCapture.richTypes {
+                if let d = pb.data(forType: .init(type)), d.count <= ClipCapture.maxRichBytes { formats[type] = d }
             }
-            self.items = self.trim(list)
-            self.save()
+            files.queue.async { [files] in
+                item.richFile = files.storeRich(formats, hash: item.hash)
+                let done = item
+                DispatchQueue.main.async { self.insert(done) }
+            }
+            return
+        }
+
+        guard Prefs.shared.clipboardStoreImages else { return }
+        // PNG first: it is stored as is, where TIFF has to be converted.
+        let png = pb.data(forType: .png)
+        guard let data = png ?? pb.data(forType: .tiff), data.count <= ClipCapture.maxImageBytes else { return }
+        files.queue.async { [files] in
+            guard var item = files.storeImage(data, isPNG: png != nil) else { return }
+            item.sourceApp = sourceApp
+            item.sourceName = sourceName
+            let done = item
+            DispatchQueue.main.async { self.insert(done); self.readNextImage() }
         }
     }
 
-    private func trim(_ list: [ClipItem]) -> [ClipItem] {
-        let pinned = list.filter(\.pinned)
-        var unpinned = list.filter { !$0.pinned }
-        let limit = max(10, Prefs.shared.clipboardLimit)
-        if unpinned.count > limit {
-            let dropped = unpinned[limit...]
-            dropped.forEach(deleteImage)
-            unpinned = Array(unpinned[..<limit])
+    func insert(_ item: ClipItem) {
+        var list = items
+        if let i = list.firstIndex(where: { $0.hash == item.hash }) {
+            // Copying something already in history floats it to the top. The
+            // newest formatting wins; the words found in an image are kept.
+            var existing = list.remove(at: i)
+            existing.date = Date()
+            existing.richFile = item.richFile ?? existing.richFile
+            list.append(existing)
+        } else {
+            list.append(item)
         }
-        // Pinned entries keep their position in the merged, date-sorted list.
-        return (pinned + unpinned).sorted { a, b in
-            if a.pinned != b.pinned { return a.pinned }
-            return a.date > b.date
+        replace(with: list)
+    }
+
+    /// Sorts, applies the size limit, drops payloads nothing uses, and saves.
+    private func replace(with list: [ClipItem]) {
+        let (kept, dropped) = Self.trimmed(list, limit: Prefs.shared.clipboardLimit)
+        items = kept
+        discardPayloads(of: dropped)
+        save()
+    }
+
+    /// Pure, self-tested. Pinned first, then newest; pins never count
+    /// towards the limit.
+    static func trimmed(_ list: [ClipItem], limit: Int) -> (kept: [ClipItem], dropped: [ClipItem]) {
+        let pinned = list.filter(\.pinned).sorted { $0.date > $1.date }
+        let rest = list.filter { !$0.pinned }.sorted { $0.date > $1.date }
+        let n = max(10, limit)
+        return (pinned + rest.prefix(n), Array(rest.dropFirst(n)))
+    }
+
+    private func discardPayloads(of gone: [ClipItem]) {
+        guard !gone.isEmpty else { return }
+        let kept = items + removed
+        files.queue.async { [files] in files.removePayloads(of: gone, unlessUsedBy: kept) }
+    }
+
+    private func removeExpired() {
+        let days = Prefs.shared.clipboardKeepDays
+        guard days > 0 else { return }
+        let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
+        let expired = items.filter { !$0.pinned && $0.date < cutoff }
+        guard !expired.isEmpty else { return }
+        items.removeAll { !$0.pinned && $0.date < cutoff }
+        discardPayloads(of: expired)
+        save()
+    }
+
+    // MARK: - Words in images
+
+    /// Reads one image at a time, so a history full of screenshots never turns
+    /// into a burst of work. Paused in battery saver.
+    private func readNextImage() {
+        guard !readingText, timer != nil, Prefs.shared.clipboardReadImages, !EnergySaver.shared.isActive,
+              let item = items.first(where: { $0.kind == .image && $0.imageText == nil }) else { return }
+        readingText = true
+        let url = files.imageURL(item)
+        DispatchQueue.global(qos: .background).async {
+            var words = ""
+            if let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                words = Screenshot.recognizeText(in: cg)
+            }
+            // A screenshot of a key is no less a key once it is text.
+            if ClipCapture.containsSecret(words) { words = "" }
+            DispatchQueue.main.async {
+                self.readingText = false
+                if let i = self.items.firstIndex(where: { $0.id == item.id }) {
+                    self.items[i].imageText = words
+                    self.save()
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.readNextImage() }
+            }
         }
     }
 
-    // MARK: - Mutation
+    // MARK: - Putting clips back
 
-    func paste(_ item: ClipItem) {
-        let pb = NSPasteboard.general
+    enum Style { case original, plain }
+
+    /// True while the clipboard still holds what Perch last put there or saw.
+    var isCurrent: Bool { pasteboard.changeCount == lastChangeCount }
+
+    /// Puts clips on the clipboard without recording them again. Several
+    /// become one: files stay files, anything else is joined line by line.
+    func copy(_ picked: [ClipItem], style: Style = .original) {
+        guard let first = picked.first else { return }
+        let pb = pasteboard
         pb.clearContents()
-        switch item.kind {
-        case .image:
-            if let url = imageURL(item), let img = NSImage(contentsOf: url) {
-                pb.writeObjects([img])
+        if style == .original, picked.allSatisfy({ $0.kind == .file }) {
+            pb.writeObjects(picked.flatMap(Self.pastePaths).map { URL(fileURLWithPath: $0) as NSURL })
+        } else if style == .original, picked.count == 1, first.kind == .image {
+            // macOS offers TIFF to older apps from the PNG by itself.
+            if let url = files.imageURL(first), let png = try? Data(contentsOf: url) { pb.setData(png, forType: .png) }
+        } else {
+            let entry = NSPasteboardItem()
+            if style == .original, picked.count == 1 {
+                for (type, data) in files.rich(first) { entry.setData(data, forType: .init(type)) }
             }
-        case .file:
-            pb.writeObjects(Self.pastePaths(item).map { URL(fileURLWithPath: $0) as NSURL })
-        default:
-            pb.setString(item.text, forType: .string)
+            entry.setString(Self.joined(picked), forType: .string)
+            if let app = first.sourceApp, picked.count == 1 { entry.setString(app, forType: ClipCapture.sourceType) }
+            pb.writeObjects([entry])
         }
-        selfCopyHash = item.hash
         lastChangeCount = pb.changeCount
-
-        guard Prefs.shared.clipboardPasteOnPick else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { Self.sendCommandV() }
+        touch(picked)
     }
 
-    /// Synthesizes ⌘V into whatever app is now frontmost.
-    static func sendCommandV() {
-        guard AX.isTrusted(prompt: false) else { return }
-        let src = CGEventSource(stateID: .combinedSessionState)
-        let down = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: true)
-        let up = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: false)
-        down?.flags = .maskCommand
-        up?.flags = .maskCommand
-        down?.post(tap: .cgAnnotatedSessionEventTap)
-        up?.post(tap: .cgAnnotatedSessionEventTap)
+    func copy(text: String) {
+        let pb = pasteboard
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        lastChangeCount = pb.changeCount
     }
 
-    func togglePin(_ item: ClipItem) {
-        guard let i = items.firstIndex(of: item) else { return }
-        items[i].pinned.toggle()
-        items = trim(items)
-        save()
+    /// Pure, self-tested.
+    static func joined(_ picked: [ClipItem]) -> String {
+        picked.map(\.plainText).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    func delete(_ item: ClipItem) {
-        deleteImage(item)
-        items.removeAll { $0.id == item.id }
-        save()
-    }
-
-    func clearAll(keepPinned: Bool = true) {
-        items.filter { !keepPinned || !$0.pinned }.forEach(deleteImage)
-        items = keepPinned ? items.filter(\.pinned) : []
-        save()
-    }
-
-    func image(for item: ClipItem) -> NSImage? {
-        imageURL(item).flatMap { NSImage(contentsOf: $0) }
-    }
-
-    /// Only names this store writes itself (a hash and `.png`) are used, so a
-    /// tampered history file can't point a read or a delete elsewhere.
-    static func isValidImageName(_ name: String) -> Bool {
-        let hex = name.dropLast(4)
-        return name.hasSuffix(".png") && hex.count == 24 && hex.allSatisfy { $0.isHexDigit && !$0.isUppercase }
-    }
-
-    private func imageURL(_ item: ClipItem) -> URL? {
-        guard let f = item.imageFile, Self.isValidImageName(f) else { return nil }
-        return imagesDir.appendingPathComponent(f)
+    /// Something just used is likely to be wanted again.
+    private func touch(_ picked: [ClipItem]) {
+        let ids = Set(picked.map(\.id))
+        let now = Date()
+        replace(with: items.map { item in
+            guard ids.contains(item.id) else { return item }
+            var used = item
+            used.date = now
+            return used
+        })
     }
 
     /// Files to put back on the pasteboard: absolute paths only.
@@ -283,44 +307,84 @@ final class ClipboardStore: ObservableObject {
         return paths.filter { $0.hasPrefix("/") }
     }
 
-    private func deleteImage(_ item: ClipItem) {
-        guard let url = imageURL(item) else { return }
-        // Another entry may share the file (same hash); only remove if unreferenced.
-        guard !items.contains(where: { $0.id != item.id && $0.imageFile == item.imageFile }) else { return }
-        // One regular file, never a directory tree or through a link.
-        var st = stat()
-        guard lstat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return }
-        unlink(url.path)
+    // MARK: - Editing
+
+    func togglePin(_ picked: [ClipItem]) {
+        let ids = Set(picked.map(\.id))
+        let pin = picked.contains { !$0.pinned }
+        replace(with: items.map { item in
+            guard ids.contains(item.id) else { return item }
+            var changed = item
+            changed.pinned = pin
+            return changed
+        })
     }
 
-    private func pruneExpired() {
-        let days = Prefs.shared.clipboardKeepDays
-        guard days > 0 else { return }
-        let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
-        let expired = items.filter { !$0.pinned && $0.date < cutoff }
-        guard !expired.isEmpty else { return }
-        expired.forEach(deleteImage)
-        items.removeAll { !$0.pinned && $0.date < cutoff }
+    /// Replaces a clip's text. The formatted versions no longer match, so they go.
+    func edit(_ item: ClipItem, text: String) {
+        guard let i = items.firstIndex(where: { $0.id == item.id }), item.kind != .image, item.kind != .file,
+              text.contains(where: { !$0.isWhitespace }), text != items[i].text else { return }
+        var list = items
+        let old = list[i]
+        list[i].text = text
+        list[i].kind = ClipCapture.kind(of: text)
+        list[i].hash = ClipFiles.digest(text)
+        list[i].richFile = nil
+        list[i].date = Date()
+        let edited = list[i]
+        // Editing one clip into the same text as another leaves one of them.
+        list.removeAll { $0.hash == edited.hash && $0.id != edited.id }
+        replace(with: list)
+        discardPayloads(of: [old])
+    }
+
+    func delete(_ picked: [ClipItem]) {
+        let ids = Set(picked.map(\.id))
+        remove { ids.contains($0.id) }
+    }
+
+    func clearAll(keepPinned: Bool = true) { remove { !keepPinned || !$0.pinned } }
+
+    private func remove(where gone: (ClipItem) -> Bool) {
+        let out = items.filter(gone)
+        guard !out.isEmpty else { return }
+        forgetRemoved()
+        items.removeAll(where: gone)
+        removed = out
         save()
+        // The files go once the chance to undo has passed.
+        let work = DispatchWorkItem { [weak self] in self?.forgetRemoved() }
+        forget = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
+    }
+
+    func undoRemove() {
+        guard !removed.isEmpty else { return }
+        forget?.cancel(); forget = nil
+        let back = removed.filter { r in !items.contains { $0.hash == r.hash } }
+        removed = []
+        replace(with: items + back)
+    }
+
+    private func forgetRemoved() {
+        forget?.cancel(); forget = nil
+        let gone = removed
+        guard !gone.isEmpty else { return }
+        removed = []
+        discardPayloads(of: gone)
     }
 
     // MARK: - Persistence
 
-    private func load() {
-        guard let data = try? Data(contentsOf: storeURL),
-              let v = try? JSONDecoder().decode([ClipItem].self, from: data) else { return }
-        // Drop image entries whose file name this store would never write.
-        items = v.filter { $0.kind != .image || $0.imageFile.map(Self.isValidImageName) == true }
-    }
-
+    /// Several changes in a row become one write.
     private func save() {
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        try? data.write(to: storeURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storeURL.path)
-    }
-
-    private static func digest(_ s: String) -> String { digest(Data(s.utf8)) }
-    private static func digest(_ d: Data) -> String {
-        SHA256.hash(data: d).prefix(12).map { String(format: "%02x", $0) }.joined()
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let list = self.items
+            self.files.queue.async { [files = self.files] in files.write(list) }
+        }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 }

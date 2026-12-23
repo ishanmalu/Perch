@@ -13,6 +13,15 @@ struct MenuBarSettings: View {
 
     var body: some View {
         Form {
+            if !MenuBarHider.isSupported {
+                Section("Hide menu bar icons") {
+                    LabeledContent("macOS can hide icons itself.") {
+                        Button("Open Menu Bar Settings") { SystemSettings.openMenuBar() }
+                    }
+                    Text("Perch's own way of tucking icons away doesn't work on this version of macOS, so it is off.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
             Section("Hide menu bar icons") {
                 Toggle("Tuck icons behind a toggle", isOn: Binding(
                     get: { prefs.menuHiderEnabled },
@@ -32,6 +41,7 @@ struct MenuBarSettings: View {
                    + "divider; clicking the chevron hides or shows everything there. Icons macOS pins to the "
                    + "right edge (Control Centre, the clock) can't be moved.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
             }
 
             Section("Focus timer") {
@@ -162,6 +172,12 @@ struct BatterySettings: View {
                         if model.helperInstalled {
                             Stepper("Stop at \(model.limit)%", value: $model.limit, in: 50...100, step: 5)
                         }
+                        if model.helperInstalled && !model.helperRunning {
+                            Label("The battery helper is installed but not running, so charging isn't being "
+                                  + "limited.", systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(.orange)
+                            Button("Reinstall helper…") { model.install() }
+                        }
                         if model.helperOutdated {
                             Label("An older battery helper is still installed. Turn this on to replace it, "
                                   + "or off to remove it.", systemImage: "exclamationmark.triangle")
@@ -238,15 +254,16 @@ struct AppsSettings: View {
                     HStack {
                         Text("Frees \(SystemMonitor.bytes(UInt64(un.totalSelected)))").foregroundStyle(.secondary)
                         Spacer()
+                        if un.working { ProgressView().controlSize(.small) }
                         Button("Move to Trash", role: .destructive) { confirming = true }
                             .buttonStyle(.borderedProminent).tint(.red)
-                            .disabled(un.scanning)
+                            .disabled(un.scanning || un.working)
                     }
                     .confirmationDialog("Move \(app.name) and the selected items to the Trash?",
                                         isPresented: $confirming) {
                         Button("Move to Trash", role: .destructive) { un.uninstall() }
                     } message: {
-                        Text("If it's running it will be quit. You can put everything back from the Trash.")
+                        Text("If it's running it will be asked to quit first. You can put everything back from the Trash.")
                     }
                 } else {
                     VStack(spacing: 8) {

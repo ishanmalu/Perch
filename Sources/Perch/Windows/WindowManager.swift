@@ -12,8 +12,16 @@ final class WindowManager {
     var panelTargetPID: pid_t?
 
     private var lastAction: (action: WindowAction, at: Date, step: Int)?
-    /// Frames captured just before we first moved a window, so ⌥⌃⌫ can undo.
-    private var originalFrames: [String: CGRect] = [:]
+    /// What ⌥⌃⌫ goes back to, plus where Perch last put the window: asked for,
+    /// and where it actually ended up once the app applied its own limits.
+    private struct Undo {
+        var original: CGRect
+        var target: CGRect?
+        var landed: CGRect?
+    }
+    private var undo: [String: Undo] = [:]
+    /// Windows part-way through an animated move.
+    private var animating: Set<String> = []
 
     // MARK: - Screen geometry
 
@@ -49,7 +57,11 @@ final class WindowManager {
                       height: (f.height * pane.h - trimH).rounded())
     }
 
-    private func key(for w: AXWindow) -> String { "\(w.pid)|\(w.title)" }
+    /// By window ID, because titles change: a browser tab switch would
+    /// otherwise lose the frame to go back to.
+    private func key(for w: AXWindow) -> String {
+        w.windowID().map { "#\($0)" } ?? "\(w.pid)|\(w.title)"
+    }
 
     /// The screen the target window is on, so a layout applied from the panel
     /// tiles where the user is working rather than wherever the panel opened.
@@ -187,10 +199,12 @@ final class WindowManager {
     }
 
     func restore() {
-        guard requireAccess(), let win = AX.focusedWindow(),
-              let original = originalFrames[key(for: win)] else { return }
+        guard requireAccess(), let win = AX.focusedWindow() else { return }
+        guard let original = undo.removeValue(forKey: key(for: win))?.original else {
+            Notifier.show("Nothing to undo", "Perch hasn't moved this window.", duration: 2)
+            return
+        }
         move(win, to: original)
-        originalFrames.removeValue(forKey: key(for: win))
     }
 
     /// Windows in true front-to-back order across regular apps, excluding Perch.
@@ -228,7 +242,23 @@ final class WindowManager {
 
     private func remember(_ win: AXWindow, _ frame: CGRect) {
         let k = key(for: win)
-        if originalFrames[k] == nil { originalFrames[k] = frame }
+        if let u = undo[k], animating.contains(k)
+            || Self.isPlacement(frame, target: u.target, landed: u.landed) { return }
+        if undo.count > 200 { forgetClosedWindows() }
+        undo[k] = Undo(original: frame)
+    }
+
+    /// Pure, self-tested: is the window still where Perch put it? If not, the
+    /// user has moved it since, and that newer frame is what undo should restore.
+    static func isPlacement(_ frame: CGRect, target: CGRect?, landed: CGRect?) -> Bool {
+        [target, landed].contains { $0.map { frame.isClose(to: $0, within: 8) } ?? false }
+    }
+
+    private func forgetClosedWindows() {
+        let info = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let open = Set(info.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }.map { "#\($0)" })
+        undo = undo.filter { open.contains($0.key) }
+        animationGen = animationGen.filter { open.contains($0.key) }
     }
 
     /// Multi-window operations pass `animated: false`: each animated move
@@ -236,17 +266,24 @@ final class WindowManager {
     private var animationGen: [String: Int] = [:]
 
     private func move(_ win: AXWindow, to rect: CGRect, animated: Bool = true) {
+        let k = key(for: win)
+        undo[k]?.target = rect
+        undo[k]?.landed = nil
+        // Any newer move cancels what is left of an older animation, including
+        // one that jumps straight there.
+        animationGen[k, default: 0] += 1
+        animating.remove(k)
         guard animated, Prefs.shared.animateWindows, !EnergySaver.shared.isActive,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,   // Reduce Motion: jump straight there
               let from = win.frame else {
-            win.setFrame(rect); return
+            win.setFrame(rect)
+            undo[k]?.landed = win.frame
+            return
         }
         // Steps are scheduled on the run loop instead of slept through, so the
-        // main thread stays free between frames. A newer move of the same
-        // window cancels the rest of an older animation.
-        let k = key(for: win)
-        animationGen[k, default: 0] += 1
+        // main thread stays free between frames.
         let gen = animationGen[k]!
+        animating.insert(k)
         let steps = 8
         for i in 1...steps {
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(6 * (i - 1))) { [weak self] in
@@ -258,6 +295,10 @@ final class WindowManager {
                     width: from.width + (rect.width - from.width) * t,
                     height: from.height + (rect.height - from.height) * t)
                 win.setFrame(interp)
+                if i == steps {
+                    self.animating.remove(k)
+                    self.undo[k]?.landed = win.frame
+                }
             }
         }
     }
@@ -269,8 +310,8 @@ final class WindowManager {
         if AX.isTrusted(prompt: false) { return true }
         _ = AX.isTrusted(prompt: true)
         let (title, body) = AX.accessibilityMessage(
-            feature: "Window management moves windows through Accessibility.")
-        Notifier.needsPermission(title, body, pane: "Privacy_Accessibility")
+            feature: "macOS has to allow Perch to move windows.")
+        Notifier.needsPermission(title, body, pane: SystemSettings.controlPane)
         return false
     }
 }

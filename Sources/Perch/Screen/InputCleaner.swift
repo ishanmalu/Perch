@@ -48,11 +48,61 @@ final class InputCleaner {
             add(.rightMouseDown); add(.rightMouseUp); add(.rightMouseDragged)
             add(.otherMouseDown); add(.otherMouseUp); add(.otherMouseDragged)
             add(.scrollWheel)
+            // Not in CGEventType: media keys arrive as system-defined events,
+            // and trackpad gestures (Space swipes, Mission Control) as these.
+            for raw in [InputCleaner.systemDefined] + InputCleaner.gestures { mask |= 1 << UInt64(raw) }
             return CGEventMask(mask)
+        }
+
+        /// Pure, self-tested: does this mode swallow the event? Every pointer
+        /// and gesture event is, in every mode; keys depend on the mode.
+        func swallows(_ type: UInt32, isMediaKey: Bool = false) -> Bool {
+            switch type {
+            case CGEventType.keyDown.rawValue, CGEventType.keyUp.rawValue, CGEventType.flagsChanged.rawValue:
+                return blocksKeyboard
+            case InputCleaner.systemDefined:
+                // Other system-defined events aren't keys; leave them alone.
+                return blocksKeyboard && isMediaKey
+            default:
+                return true
+            }
         }
     }
 
-    private var tap: CFMachPort?
+    /// NSEvent.EventType.systemDefined; subtype 8 is volume, brightness, play.
+    private static let systemDefined: UInt32 = 14
+    private static let mediaKeySubtype: Int16 = 8
+    /// Gesture, dock swipe and magnify, as the window server numbers them.
+    private static let gestures: [UInt32] = [29, 30, 31]
+
+    /// Owns the event tap. Behind a lock because the failsafe lets go of it
+    /// from another thread: whoever gets there first releases it, once, and
+    /// after that nothing can switch it back on.
+    private final class TapSession {
+        private let lock = NSLock()
+        private var tap: CFMachPort?
+
+        init(_ tap: CFMachPort) { self.tap = tap }
+
+        func enable() {
+            lock.lock(); defer { lock.unlock() }
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        }
+
+        /// True for the call that actually released it. Invalidating the port
+        /// also takes its source off the run loop.
+        @discardableResult
+        func release() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            guard let t = tap else { return false }
+            tap = nil
+            CGEvent.tapEnable(tap: t, enable: false)
+            CFMachPortInvalidate(t)
+            return true
+        }
+    }
+
+    private var session: TapSession?
     private var runLoopSource: CFRunLoopSource?
     private var windows: [NSWindow] = []
     private var countdownLabel: NSTextField?
@@ -63,7 +113,7 @@ final class InputCleaner {
     /// Events swallowed during the session, so we can report what we caught.
     private(set) var blockedCount = 0
 
-    var isActive: Bool { tap != nil }
+    var isActive: Bool { session != nil }
 
     func toggle(_ mode: Mode) {
         if isActive {
@@ -78,7 +128,7 @@ final class InputCleaner {
         guard AX.isTrusted(prompt: true) else {
             let (title, body) = AX.accessibilityMessage(
                 feature: "Cleaning mode has to intercept input.")
-            Notifier.needsPermission(title, body, pane: "Privacy_Accessibility")
+            Notifier.needsPermission(title, body, pane: SystemSettings.controlPane)
             return
         }
         self.mode = mode
@@ -91,35 +141,44 @@ final class InputCleaner {
             Notifier.show("Could not lock input", "macOS refused the event tap.")
             return
         }
-        self.tap = tap
-        runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-
+        let session = TapSession(tap)
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            // A tap nobody services would hold up every key press.
+            session.release()
+            Notifier.show("Could not lock input", "macOS refused the event tap.")
+            return
+        }
         blockedCount = 0
         remaining = max(5, Prefs.shared.keyboardCleanSeconds)
+
+        // Independent failsafe, armed before anything is blocked and off the
+        // main queue: even if the UI wedges, input is never swallowed for
+        // longer than the session plus a grace period.
+        DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + Double(remaining) + 15) { [weak self] in
+            guard session.release() else { return }
+            DispatchQueue.main.async {
+                guard let self, self.session === session else { return }
+                self.stop(reason: "Input unlocked")
+            }
+        }
+
+        self.session = session
+        runLoopSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        session.enable()
+
         showOverlay()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         timer?.tolerance = 0.1   // let macOS coalesce wake-ups
         RunLoop.main.add(timer!, forMode: .common)
-
-        // Independent failsafe: even if the timer is starved or the UI wedges,
-        // input is never swallowed for longer than the session plus a grace period.
-        let session = tap
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(remaining) + 15) { [weak self] in
-            guard let self, self.tap === session, self.isActive else { return }
-            self.stop(reason: "Input unlocked")
-        }
     }
 
     func stop(reason: String) {
+        // Give input back first; everything after this is tidying up.
+        session?.release()
+        session = nil
         timer?.invalidate(); timer = nil
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
-            CFMachPortInvalidate(tap)
-        }
-        tap = nil
+        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
         runLoopSource = nil
         escDownSince = nil
         windows.forEach { $0.close() }
@@ -133,13 +192,16 @@ final class InputCleaner {
     // MARK: - Event handling
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // macOS disables a tap that runs long or is user-cancelled; re-arm it.
+        // macOS disables a tap that runs long or is user-cancelled; re-arm it,
+        // unless Accessibility was switched off, when holding on would jam input.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if AX.isTrusted(prompt: false) {
+                session?.enable()
+            } else {
+                DispatchQueue.main.async { self.stop(reason: "Input unlocked") }
+            }
             return nil
         }
-
-        let isKeyboard = (type == .keyDown || type == .keyUp || type == .flagsChanged)
 
         if type == .keyDown {
             let code = event.getIntegerValueField(.keyboardEventKeycode)
@@ -151,9 +213,14 @@ final class InputCleaner {
                     return nil
                 }
                 if escDownSince == nil {
-                    escDownSince = Date()
-                } else if Date().timeIntervalSince(escDownSince!) > 1.0 {
-                    DispatchQueue.main.async { self.stop(reason: "Input unlocked") }
+                    // Timed, not counted from repeats: with Key Repeat off a
+                    // held key only ever reports going down once.
+                    let pressed = Date()
+                    escDownSince = pressed
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                        guard let self, self.isActive, self.escDownSince == pressed else { return }
+                        self.stop(reason: "Input unlocked")
+                    }
                 }
             }
         }
@@ -163,7 +230,9 @@ final class InputCleaner {
 
         // In trackpad mode the keyboard passes through untouched — that is what
         // lets the shortcut and Esc reach us in the first place.
-        if isKeyboard && !mode.blocksKeyboard {
+        let isMediaKey = type.rawValue == Self.systemDefined
+            && NSEvent(cgEvent: event)?.subtype.rawValue == Self.mediaKeySubtype
+        guard mode.swallows(type.rawValue, isMediaKey: isMediaKey) else {
             return Unmanaged.passUnretained(event)
         }
 

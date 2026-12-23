@@ -4,12 +4,11 @@ import CryptoKit
 
 /// Checks GitHub Releases for a newer build.
 ///
-/// This is the only part of Perch that touches the network, and it only ever
-/// talks to api.github.com and objects.githubusercontent.com. It is manual by
-/// default. Perch deliberately does not install updates itself: it downloads
-/// the DMG, verifies it against the release's published SHA256SUMS, and hands
-/// it to you in Finder. Replacing a running app's own bundle from the network
-/// is exactly the capability you don't want a utility to have.
+/// Apart from the speed test, this is the only part of Perch that touches the
+/// network, and it only ever talks to api.github.com and objects.githubusercontent.com. It is manual by
+/// default. When you ask for an update it downloads the DMG, checks it against
+/// the release's published SHA256SUMS, and hands it to `UpdateInstaller`,
+/// which only accepts an app signed with the same certificate as this one.
 @MainActor
 final class Updater: ObservableObject {
     static let shared = Updater()

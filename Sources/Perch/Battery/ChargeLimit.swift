@@ -144,6 +144,27 @@ enum ChargeControl {
     /// An older helper (or one for another account) is still registered.
     static var helperOutdated: Bool { installedHelper != nil && !helperInstalled }
 
+    /// Whether launchd is actually running the helper. The plist only says it
+    /// was installed. Reading this needs no privileges.
+    static func helperIsRunning() -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        p.arguments = ["print", "system/\(label)"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return false }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return p.terminationStatus == 0 && isRunning(launchctlPrint: String(decoding: data, as: UTF8.self))
+    }
+
+    /// Pure, self-tested. The job's own state is indented once; anything
+    /// deeper belongs to something nested inside it.
+    static func isRunning(launchctlPrint text: String) -> Bool {
+        text.split(separator: "\n").contains("\tstate = running")
+    }
+
     // MARK: - Helper process (runs as root)
 
     static func runDaemon() -> Never {
@@ -183,9 +204,15 @@ enum ChargeControl {
 
     // MARK: - Install / remove (one admin prompt each)
 
-    static func installHelper() -> Bool {
+    enum AdminResult: Equatable {
+        case done
+        case cancelled          // the user closed the password prompt
+        case failed(String)
+    }
+
+    static func installHelper() -> AdminResult {
         guard let exe = Bundle.main.executablePath,
-              let hash = sha256(ofFile: exe) else { return false }
+              let hash = sha256(ofFile: exe) else { return .failed("Perch couldn't read its own program file.") }
         if readSmallFile(configFile.path, owner: getuid()) == nil { writeLimit(80) }
         // The plist is built inside the privileged script, so nothing in a
         // user-writable place can be swapped while the password prompt is up.
@@ -205,10 +232,18 @@ enum ChargeControl {
             "rm -f \(q(plistPath))",
             "printf '%s' \(q(plist)) > \(q(plistPath))",
             "chown root:wheel \(q(plistPath))", "chmod 644 \(q(plistPath))",
-            "launchctl bootstrap system \(q(plistPath))",
+            bootstrapScript,
         ].joined(separator: " && ")
         return runAsAdmin(script, prompt: "Perch needs to install a small helper to control battery charging.")
     }
+
+    /// launchd can refuse a job for a moment after booting out its previous
+    /// copy, so this tries for a few seconds. If it never starts, the files go
+    /// again: left behind, they would read as an installed, working helper.
+    private static let bootstrapScript = "{ up=1; for i in 1 2 3 4 5; do "
+        + "if launchctl bootstrap system \(q(plistPath)) 2>/dev/null; then up=0; break; fi; sleep 1; done; "
+        + "[ $up = 0 ] || { rm -f \(q(plistPath)) \(q(helperPath)); "
+        + "echo 'macOS did not start the battery helper.' >&2; exit 1; }; }"
 
     static func plist(owner: uid_t, config: String) -> String {
         func x(_ s: String) -> String {
@@ -244,7 +279,7 @@ enum ChargeControl {
         return String(hex)
     }
 
-    static func removeHelper() -> Bool {
+    static func removeHelper() -> AdminResult {
         // bootout sends SIGTERM, which re-enables charging before it exits.
         let script = "launchctl bootout system/\(label) 2>/dev/null; rm -f \(q(plistPath)) \(q(helperPath))"
         return runAsAdmin(script, prompt: "Perch will remove its battery helper and turn normal charging back on.")
@@ -252,13 +287,15 @@ enum ChargeControl {
 
     private static func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
-    private static func runAsAdmin(_ shell: String, prompt: String) -> Bool {
+    private static func runAsAdmin(_ shell: String, prompt: String) -> AdminResult {
         let escaped = shell.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let src = "do shell script \"\(escaped)\" with prompt \"\(prompt)\" with administrator privileges"
-        guard let script = NSAppleScript(source: src) else { return false }
+        guard let script = NSAppleScript(source: src) else { return .failed("The administrator request couldn't be made.") }
         var err: NSDictionary?
         script.executeAndReturnError(&err)
-        return err == nil
+        guard let err else { return .done }
+        if err[NSAppleScript.errorNumber] as? Int == -128 { return .cancelled }
+        return .failed(err[NSAppleScript.errorMessage] as? String ?? "macOS gave no reason.")
     }
 }
 
@@ -268,6 +305,9 @@ final class BatteryModel: ObservableObject {
     @Published private(set) var info: BatteryInfo?
     @Published private(set) var helperInstalled = ChargeControl.helperInstalled
     @Published private(set) var helperOutdated = ChargeControl.helperOutdated
+    /// False once launchd says an installed helper isn't running, when the
+    /// limit is only a number on screen.
+    @Published private(set) var helperRunning = true
     @Published private(set) var supported: Bool = {
         guard let smc = SMC() else { return false }
         return ChargeControl.method(smc) != .unsupported
@@ -295,11 +335,16 @@ final class BatteryModel: ObservableObject {
     }
 
     func refresh() {
-        // The health figure may need a (cached) system_profiler call; keep it
-        // off the main thread.
+        // The health figure may need a (cached) system_profiler call, and the
+        // helper's state a launchctl one; keep both off the main thread.
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let fresh = BatteryInfo.read()
-            DispatchQueue.main.async { if self?.info != fresh { self?.info = fresh } }
+            let running = !ChargeControl.helperInstalled || ChargeControl.helperIsRunning()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.info != fresh { self.info = fresh }
+                if self.helperRunning != running { self.helperRunning = running }
+            }
         }
         helperInstalled = ChargeControl.helperInstalled
         helperOutdated = ChargeControl.helperOutdated
@@ -309,14 +354,41 @@ final class BatteryModel: ObservableObject {
     }
 
     func install() {
-        let ok = ChargeControl.installHelper()
+        let result = ChargeControl.installHelper()
         refresh()
-        if ok { Notifier.show("Charge limit on", "Charging stops at \(limit)%.", duration: 3) }
+        switch result {
+        case .done: confirmRunning()
+        case .cancelled: break
+        case .failed(let why): Notifier.show("Couldn't turn on the charge limit", why, duration: 5)
+        }
+    }
+
+    /// Says the limit is on only once launchd reports the helper running.
+    private func confirmRunning() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var running = ChargeControl.helperIsRunning()
+            for _ in 0..<6 where !running {
+                Thread.sleep(forTimeInterval: 0.5)
+                running = ChargeControl.helperIsRunning()
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.helperRunning = running
+                if running {
+                    Notifier.show("Charge limit on", "Charging stops at \(self.limit)%.", duration: 3)
+                } else {
+                    Notifier.show("The charge limit isn't working",
+                                  "The battery helper was installed but isn't running.", duration: 5)
+                }
+            }
+        }
     }
 
     func remove() {
-        if ChargeControl.removeHelper() {
-            Notifier.show("Charge limit off", "Normal charging is back on.", duration: 3)
+        switch ChargeControl.removeHelper() {
+        case .done: Notifier.show("Charge limit off", "Normal charging is back on.", duration: 3)
+        case .cancelled: break
+        case .failed(let why): Notifier.show("Couldn't remove the battery helper", why, duration: 5)
         }
         refresh()
     }

@@ -47,7 +47,10 @@ final class Temperatures: ObservableObject {
 
     @Published private(set) var readings: [Reading] = []
 
-    func reading(_ c: Component) -> Reading? { readings.first { $0.component == c } }
+    func reading(_ c: Component) -> Reading? {
+        if RenderMode.isActive { return Reading(component: c, average: 44, hottest: 52) }
+        return readings.first { $0.component == c }
+    }
 
     private let queue = DispatchQueue(label: "perch.temperatures", qos: .utility)
     private var smc: SMC?
