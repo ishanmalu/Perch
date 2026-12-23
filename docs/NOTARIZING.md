@@ -1,7 +1,7 @@
 # Notarizing Perch
 
-Perch currently ships **ad-hoc signed and not notarized**, so macOS quarantines
-every download and the first launch needs one extra step. Notarizing removes
+Perch is **signed with its own certificate but not notarized**, so macOS blocks
+every download at first and the first launch needs one extra step. Notarizing removes
 that step entirely — the app opens on a double-click, like any other Mac app.
 
 Everything on the build side is already in place. What is missing is an Apple
@@ -70,8 +70,8 @@ export APPLE_ID="you@example.com"
 export APPLE_TEAM_ID="TEAMID"
 export APPLE_APP_PASSWORD="xxxx-xxxx-xxxx-xxxx"
 
-Scripts/build-app.sh 1.4.0
-Scripts/notarize.sh dist/Perch.app 1.4.0
+Scripts/build-app.sh <version>
+Scripts/notarize.sh dist/Perch.app <version>
 ```
 
 `build-app.sh` picks up a Developer ID automatically when one exists and signs
@@ -86,7 +86,7 @@ even when the machine is offline.
 
 ## Notarizing in CI
 
-Add four repository secrets under **Settings → Secrets and variables →
+Add these repository secrets under **Settings → Secrets and variables →
 Actions**:
 
 | Secret | Value |
@@ -106,8 +106,8 @@ base64 -i DeveloperID.p12 | pbcopy
 ```
 
 The release workflow checks for `MACOS_CERTIFICATE` and **skips signing
-entirely when it is absent**, so releases keep working exactly as they do today
-until the secrets exist. Nothing needs to change in the workflow when you add
+entirely when it is absent**, and skips notarizing when `APPLE_ID` is absent, so
+releases keep working exactly as they do today until the secrets exist. Nothing needs to change in the workflow when you add
 them — the next tag notarizes itself.
 
 ---
@@ -121,7 +121,7 @@ quarantine flag:
 - `docs/index.html` — the install tabs
 - `.github/workflows/release.yml` — the release notes template
 
-And drop `--no-quarantine` guidance from the Homebrew cask caveats in
+And drop the `xattr` step from the Homebrew cask caveats in
 `homebrew/perch.rb`.
 
 ---
@@ -129,8 +129,8 @@ And drop `--no-quarantine` guidance from the Homebrew cask caveats in
 ## Verifying it worked
 
 ```bash
-spctl -a -t open --context context:primary-signature -vv Perch-1.4.0.dmg
-xcrun stapler validate Perch-1.4.0.dmg
+spctl -a -t open --context context:primary-signature -vv Perch-<version>.dmg
+xcrun stapler validate Perch-<version>.dmg
 codesign -dv --verbose=4 /Applications/Perch.app 2>&1 | grep -E "Authority|TeamIdentifier"
 ```
 

@@ -6,7 +6,7 @@ cask "perch" do
       verified: "github.com/ishanmalu/Perch/"
   name "Perch"
   desc "Menu bar utility for window tiling, clipboard history, and system tools"
-  homepage "https://github.com/ishanmalu/Perch"
+  homepage "https://perch.ishanmalu.dev/"
 
   livecheck do
     url :url
@@ -34,21 +34,21 @@ cask "perch" do
       ]
 
   caveats <<~EOS
-      Perch is signed with its own certificate but not notarized, which needs a
-      paid Apple Developer account. macOS therefore quarantines the download and
-      refuses the first launch. Clear the flag:
+    Perch is signed with its own certificate but not notarized, which needs a
+    paid Apple Developer account. macOS therefore quarantines the download and
+    refuses the first launch. Clear the flag:
 
-        xattr -dr com.apple.quarantine "#{appdir}/Perch.app"
+      xattr -dr com.apple.quarantine "#{appdir}/Perch.app"
 
-      Without a terminal: open Perch, dismiss the warning, then System Settings ->
-      Privacy & Security -> Open Anyway. On macOS 15 and later, Control-clicking
-      the app no longer offers this.
+    Without a terminal: open Perch, dismiss the warning, then System Settings ->
+    Privacy & Security -> Open Anyway. On macOS 15 and later, Control-clicking
+    the app no longer offers this.
 
-      Window management, the switcher and the cleaning modes need permission
-      under System Settings -> Privacy & Security. The page is "Accessibility"
-      up to macOS 26 and "System & App Protection Override" from macOS 27.3.
+    Window management, the switcher and the cleaning modes need permission
+    under System Settings -> Privacy & Security. The page is "Accessibility"
+    up to macOS 26 and "System & App Protection Override" from macOS 27.3.
 
-      If you use the battery charge limit, turn it off in Perch before
-      uninstalling, or uninstall with --zap. Its helper stays otherwise.
-    EOS
+    If you use the battery charge limit, turn it off in Perch before
+    uninstalling, or uninstall with --zap. Its helper stays otherwise.
+  EOS
 end

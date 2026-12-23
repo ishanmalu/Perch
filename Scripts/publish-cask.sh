@@ -43,19 +43,28 @@ git clone -q "https://github.com/$TAP.git" "$TMP/tap" 2>/dev/null || {
 mkdir -p "$TMP/tap/Casks"
 cp "$TMP/perch.rb" "$TMP/tap/Casks/perch.rb"
 cd "$TMP/tap"
-if [ ! -f README.md ]; then
-  cat > README.md <<TAPREADME
+# Rewritten every time, so the install steps here can't fall behind.
+cat > README.md <<TAPREADME
 # Homebrew tap for Perch
 
+[Perch](https://perch.ishanmalu.dev/) puts clipboard history, window tiling, a better
+Alt-Tab and more in your Mac's menu bar.
+
 \`\`\`bash
-brew tap $TAP
-brew install --cask --no-quarantine perch
+brew tap ishanmalu/tap
+brew trust ishanmalu/tap
+brew install --cask perch
+xattr -dr com.apple.quarantine /Applications/Perch.app
 \`\`\`
 
-See [$REPO](https://github.com/$REPO).
+Homebrew asks you to trust any tap that isn't its own. The last line is needed because
+Perch isn't notarized. To update later, run \`brew upgrade --cask perch\`.
+
+Source and issues: [$REPO](https://github.com/$REPO).
 TAPREADME
-fi
 git add -A
-git commit -q -m "perch $VERSION" || { echo "    already up to date"; exit 0; }
+# The account's no-reply address, so a private one in the git settings stays private.
+EMAIL="$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
+git -c user.email="$EMAIL" commit -q -m "Perch $VERSION" || { echo "    already up to date"; exit 0; }
 git push -q -u origin main
 echo "==> Done. Install with: brew install --cask $TAP/perch"
