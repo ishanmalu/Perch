@@ -35,11 +35,8 @@ if ! gh repo view "$TAP" >/dev/null 2>&1; then
   gh repo create "$TAP" --public --description "Homebrew tap for Perch" >/dev/null
 fi
 
-git clone -q "https://github.com/$TAP.git" "$TMP/tap" 2>/dev/null || {
-  mkdir -p "$TMP/tap" && cd "$TMP/tap" && git init -q -b main \
-    && git remote add origin "https://github.com/$TAP.git" && cd - >/dev/null
-}
-
+# Through gh, so it uses the login gh already has instead of a saved password.
+gh repo clone "$TAP" "$TMP/tap" -- -q
 mkdir -p "$TMP/tap/Casks"
 cp "$TMP/perch.rb" "$TMP/tap/Casks/perch.rb"
 cd "$TMP/tap"
@@ -66,5 +63,5 @@ git add -A
 # The account's no-reply address, so a private one in the git settings stays private.
 EMAIL="$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
 git -c user.email="$EMAIL" commit -q -m "Perch $VERSION" || { echo "    already up to date"; exit 0; }
-git push -q -u origin main
+git push -q origin HEAD:main
 echo "==> Done. Install with: brew install --cask $TAP/perch"

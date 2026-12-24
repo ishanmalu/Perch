@@ -2,8 +2,7 @@ cask "perch" do
   version "__VERSION__"
   sha256 "__SHA256__"
 
-  url "https://github.com/ishanmalu/Perch/releases/download/v#{version}/Perch-#{version}.dmg",
-      verified: "github.com/ishanmalu/Perch/"
+  url "https://github.com/ishanmalu/Perch/releases/download/v#{version}/Perch-#{version}.dmg"
   name "Perch"
   desc "Menu bar utility for window tiling, clipboard history, and system tools"
   homepage "https://perch.ishanmalu.dev/"
