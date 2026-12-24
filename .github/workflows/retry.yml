@@ -1,0 +1,31 @@
+name: Retry when no Mac was free
+
+# GitHub cancels a job that waits 15 minutes for a Mac. Nothing ran, so the
+# failure says nothing about the code. Those runs, and only those, start again.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 6
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Start it again if no machine ever picked it up
+        run: |
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs")"
+          unfinished='[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]'
+          if jq -e "$unfinished | length > 0 and all((.runner_id // 0) == 0 and (.steps | length) == 0)" <<<"$jobs"; then
+            gh run rerun "$RUN" --failed
+          else
+            echo "A machine ran this one, so the failure is real. Leaving it alone."
+          fi
