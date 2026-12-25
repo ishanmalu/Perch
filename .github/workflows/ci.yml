@@ -10,12 +10,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - name: Build
-        run: swift build -c release
-      - name: Self-test
-        run: "$(swift build -c release --show-bin-path)/Perch --selftest"
-      - name: Package
+      # Builds both architectures. A separate `swift build` before it would
+      # compile everything a third time: packaging uses its own build folders.
+      - name: Build and package
         run: Scripts/make-dmg.sh "0.0.0-ci"
+      - name: Self-test the packaged app
+        run: dist/Perch.app/Contents/MacOS/Perch --selftest
       - uses: actions/upload-artifact@v7
         with:
           name: Perch-ci-dmg
