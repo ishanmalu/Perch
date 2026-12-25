@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
-# Builds Perch.app into dist/. Usage: Scripts/build-app.sh [version]
+# Builds Perch.app into dist/. Usage: [PERCH_ARCHS="arm64 x86_64"] Scripts/build-app.sh [version]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${1:-1.0.0}"
 APP="dist/Perch.app"
 
-echo "==> Building release binary (universal)"
-swift build -c release --scratch-path .build/arm64 \
-  -Xswiftc -target -Xswiftc arm64-apple-macos14.0 -Xcc -arch -Xcc arm64
-swift build -c release --scratch-path .build/x86_64 \
-  -Xswiftc -target -Xswiftc x86_64-apple-macos14.0 -Xcc -arch -Xcc x86_64
+# Both kinds of Mac by default. PERCH_ARCHS="arm64" (or "x86_64") builds just one,
+# in half the time; Scripts/install.sh does that, since it only installs on this Mac.
+read -ra ARCHS <<< "${PERCH_ARCHS:-arm64 x86_64}"
+SLICES=()
+for arch in "${ARCHS[@]}"; do
+  echo "==> Building release binary ($arch)"
+  swift build -c release --scratch-path ".build/$arch" \
+    -Xswiftc -target -Xswiftc "$arch-apple-macos14.0" -Xcc -arch -Xcc "$arch"
+  SLICES+=(".build/$arch/release/Perch")
+done
 
 BIN="dist/Perch-universal"
 mkdir -p dist
-lipo -create -output "$BIN" .build/arm64/release/Perch .build/x86_64/release/Perch
+lipo -create -output "$BIN" "${SLICES[@]}"
 lipo -archs "$BIN"
 
 echo "==> Assembling bundle"

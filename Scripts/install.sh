@@ -9,7 +9,8 @@ cd "$(dirname "$0")/.."
 
 VERSION="${1:-$(date +%Y.%m.%d)}"
 
-Scripts/build-app.sh "$VERSION"
+# Only this Mac runs the copy, so only its own architecture is built.
+PERCH_ARCHS="${PERCH_ARCHS:-$(uname -m)}" Scripts/build-app.sh "$VERSION"
 
 echo "==> Verifying the build"
 dist/Perch.app/Contents/MacOS/Perch --selftest >/dev/null
