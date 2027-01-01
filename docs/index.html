@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="perch-icon.png">
 <link rel="canonical" href="https://perch.ishanmalu.dev/">
 <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/source-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <meta property="og:site_name" content="Perch">
 <meta property="og:title" content="Perch: clipboard, windows and more in your Mac's menu bar">
@@ -28,276 +28,135 @@
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Perch","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","softwareVersion":"1.12.1","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/ishanmalu/Perch/releases/latest/download/Perch.dmg","url":"https://perch.ishanmalu.dev/","license":"https://github.com/ishanmalu/Perch/blob/main/LICENSE"}
 </script>
 <script>try { const t = localStorage.getItem("perch-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !location.hash) { const c = document.documentElement.classList; c.add("intro"); setTimeout(() => c.remove("intro"), 4000); }</script>
 <style>
-:root {
-  --ground: #E3EDFC; --sheet: #fff; --sheet2: #F3F7FE; --ink: #0C1836; --mut: #4A5B80; --line: #D3DFF3;
-  --accent: #0B5FE8; --btn: #0B5FE8; --lift: rgba(10, 47, 122, .2); --desk: #A9CBFA; --app: #F1F2F4; color-scheme: light;
-}
+:root { --bg: #eaf1fc; --sheet: #fff; --sheet2: #f3f7fe; --ink: #0c1836; --mut: #46577c; --line: #c3d3ec; --accent: #0b5fe8; --btn: #0b5fe8; --bar: #fffffff2; --pill: #d6e4fb; --shade: rgba(10, 28, 64, .5); color-scheme: light; }
 /* Applied by choice and by the system setting; an explicit light choice wins. */
-:root[data-theme=dark] {
-  --ground: #0B1226; --sheet: #141E3A; --sheet2: #101932; --ink: #EFF4FF; --mut: #AAB8D8; --line: #2B3963;
-  --accent: #7DB4FF; --btn: #2470EE; --lift: rgba(0, 0, 0, .45); --desk: #1B2B57; --app: #25272E; color-scheme: dark;
-}
-@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) {
-  --ground: #0B1226; --sheet: #141E3A; --sheet2: #101932; --ink: #EFF4FF; --mut: #AAB8D8; --line: #2B3963;
-  --accent: #7DB4FF; --btn: #2470EE; --lift: rgba(0, 0, 0, .45); --desk: #1B2B57; --app: #25272E; color-scheme: dark;
-} }
+:root[data-theme=dark] { --bg: #0b1226; --sheet: #141e3a; --sheet2: #101932; --ink: #eff4ff; --mut: #aab8d8; --line: #2b3963; --accent: #7db4ff; --btn: #2470ee; --bar: #121b35f2; --pill: #2a3c6e; --shade: rgba(0, 0, 0, .6); color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --bg: #0b1226; --sheet: #141e3a; --sheet2: #101932; --ink: #eff4ff; --mut: #aab8d8; --line: #2b3963; --accent: #7db4ff; --btn: #2470ee; --bar: #121b35f2; --pill: #2a3c6e; --shade: rgba(0, 0, 0, .6); color-scheme: dark; } }
 
 * { box-sizing: border-box }
-html { overflow-anchor: none; scroll-behavior: smooth; scroll-padding-top: 20px; -webkit-text-size-adjust: 100% }
-body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.55 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip }
-h1, h2, h3 { font-family: "Inter Tight", Inter, sans-serif; font-weight: 740; letter-spacing: -.03em; line-height: 1.08; text-wrap: balance; margin: 0 }
-h1 { font-size: clamp(52px, 7.4vw, 104px); line-height: .94; max-width: 8em; letter-spacing: -.035em }
-h2 { font-size: 32px } h3 { font-size: 20px; letter-spacing: -.015em; line-height: 1.25 }
-p, ul, ol, dl, dd, pre, figure { margin: 0; padding: 0 } p { text-wrap: pretty } ul { list-style: none } a { color: inherit }
-img { display: block; width: 100%; height: auto } .fold { display: block; overflow: visible } [hidden] { display: none !important }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px }
+html { scroll-behavior: smooth; scroll-padding-top: 20px; -webkit-text-size-adjust: 100% }
+body { position: relative; margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip }
+h1, h2, h3 { font-family: "Source Serif 4", Georgia, serif; font-weight: 400; margin: 0; text-wrap: balance; letter-spacing: -.02em; line-height: 1.06 }
+p, ul, ol, pre { margin: 0; padding: 0 } p { text-wrap: pretty; color: var(--mut) } ul { list-style: none } a { color: inherit } img { display: block; height: auto } [hidden] { display: none !important }
+button { font: inherit; color: inherit } :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+nav, main, footer { width: min(1180px, 100% - 48px); margin: auto }
+nav, nav div, footer, footer ul { display: flex; align-items: center; flex-wrap: wrap } nav { height: 84px; justify-content: space-between }
+nav a:not(.logo), footer li a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 13px; text-decoration: none; font-size: 16px; color: var(--mut) } nav a:hover, footer li a:hover { color: var(--ink) }
+.logo { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; font-size: 20px; text-decoration: none } .logo svg { width: 28px; fill: var(--accent) }
+.theme { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mut); cursor: pointer; display: grid; place-items: center } .theme svg { width: 20px; fill: currentColor } .theme circle { fill: none; stroke: currentColor; stroke-width: 1.6 }
+.btn { display: inline-flex; align-items: center; min-height: 54px; padding: 0 30px; background: var(--btn); color: #fff; font-weight: 600; text-decoration: none; clip-path: polygon(0 0, calc(100% - 13px) 0, 100% 13px, 100% 100%, 0 100%); transition: filter .2s } .btn:hover { filter: brightness(1.1) } .btn:focus-visible { outline-offset: -6px; outline-color: #fff }
+.fig { display: block; flex: none }
+header { display: grid; grid-template-columns: 1.15fr .85fr; gap: 48px; align-items: center; padding: 32px 0 84px } header > div { display: grid; gap: 26px; justify-items: start }
+h1 { font-size: clamp(50px, 7.2vw, 94px); line-height: .98; letter-spacing: -.03em } header p { font-size: 20px; max-width: 30em } header small { font-size: 15px; color: var(--mut) } .hero { width: 100% }
+
+/* features: a small Mac menu bar. motion() below moves the panel, the highlight and the paper as one. */
+.bar { position: relative; height: 660px; overflow: hidden; isolation: isolate } .sheet { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1 }
+.menu { position: absolute; inset: 0 0 auto; height: 56px; z-index: 2; background: var(--bar); display: flex; align-items: center; gap: 10px; padding: 0 12px 0 20px; font-weight: 700; font-size: 16px } .menu > svg { width: 24px; fill: var(--accent) }
+.tabs { position: relative; margin-left: auto; display: flex } .tabs button { position: relative; height: 56px; padding: 0 15px; border: 0; background: none; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 15px } .tabs .fig { width: 26px; height: 26px } .tabs button:focus-visible { outline-offset: -4px }
+.pill { position: absolute; left: 0; top: 8px; height: 40px; border-radius: 9px; background: var(--pill) }
+.say > div { position: absolute; left: 48px; bottom: 44px; width: 408px; visibility: hidden; opacity: 0; transition: opacity .16s ease, visibility .16s } .say > .on { visibility: visible; opacity: 1; transition: opacity .3s .1s ease }
+.say h2 { font-size: 48px; letter-spacing: -.025em } .say p { color: var(--ink); font-size: 18px; margin: 12px 0 24px }
+.say li { padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 26%, transparent); font-size: 15px; line-height: 1.42 } .say b { display: block; font-weight: 600; font-size: 16px }
+.say .on > * { animation: rise .5s both cubic-bezier(.2, .7, .2, 1) } .say .on > p { animation-delay: .04s } .say .on > ul { animation-delay: .08s } @keyframes rise { from { transform: translateY(10px) } }
+.hang { position: absolute; inset: 0; pointer-events: none; filter: drop-shadow(0 22px 28px var(--shade)); clip-path: inset(0 -80px 100%); transition: clip-path .8s cubic-bezier(.3, .7, .2, 1) } .seen .hang { clip-path: inset(0 -80px -80px) }
+.drop { position: absolute; left: 0; top: 68px; border-radius: 16px; overflow: hidden; background: var(--sheet2) }
+.drop > div { position: absolute; left: 0; top: 0; visibility: hidden; opacity: 0; transition: opacity .3s ease, visibility .3s } .drop > .on { visibility: visible; opacity: 1 } .drop img { width: 100%; max-width: none }
+
+section:not(.bar) { padding-top: 112px } section > h2 { font-size: 46px; margin-bottom: 30px; padding-right: 110px }
+.cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px } .cols h3 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; margin-bottom: 6px } .cols p { font-size: 16px }
+.sc { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px } .sc li { display: grid; gap: 11px; justify-items: start; color: var(--mut); font-size: 16px } .sc kbd { font-size: 17px; padding: 9px 11px }
+.extra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px } .extra li { font-size: 16px; line-height: 1.45; color: var(--mut) } .extra b { display: block; color: var(--ink); font-size: 17px; font-weight: 600; margin-bottom: 4px }
+.get { display: grid; grid-template-columns: .7fr 1.3fr; gap: 56px; align-items: center } .get h2 { font-size: 60px; margin-bottom: 14px }
 kbd { font: 600 .84em/1 Inter, sans-serif; padding: 5px 7px; background: var(--sheet); color: var(--ink); border-radius: 5px; box-shadow: 0 0 0 1px var(--line), 0 2px 0 var(--line); white-space: nowrap }
 code { font: .88em ui-monospace, Menlo, monospace }
-/* Each picture comes in both themes; a hidden one is never downloaded. */
 .dk { display: none } :root[data-theme=dark] .lt { display: none } :root[data-theme=dark] .dk { display: block }
 @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .lt { display: none } :root:not([data-theme=light]) .dk { display: block } }
-
-.nav, .foot { width: min(1320px, 100% - 48px); margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px }
-.nav { height: 84px } .nav div, .foot ul { display: flex; align-items: center; flex-wrap: wrap }
-.nav a:not(.btn, .logo), .foot li a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 13px; text-decoration: none; font-size: 16px; font-weight: 520; color: var(--mut) }
-.nav a:not(.btn, .logo):hover, .foot li a:hover, .theme:hover { color: var(--ink) }
-.logo { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 750 22px/1 "Inter Tight", Inter; letter-spacing: -.02em; text-decoration: none }
-.logo svg { width: 30px; height: 30px; fill: var(--accent); stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round }
-.theme { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mut); cursor: pointer; display: grid; place-items: center; margin-right: 8px }
-.theme svg { width: 20px; fill: currentColor } .theme circle { fill: none; stroke: currentColor; stroke-width: 1.6 }
-.foot { padding: 36px 0 52px } .foot ul { justify-content: flex-end } .foot li a { font-size: 15px; padding: 0 11px }
-.note { width: min(1320px, 100% - 48px); margin: 20px auto 0; font-size: 14px; color: var(--mut) }
-
-.btn { --b: var(--btn); --c: #fff; --k: #06409F; display: inline-flex; align-items: center; min-height: 52px; padding: 0 28px; font-weight: 640; text-decoration: none; color: var(--c); background: linear-gradient(225deg, transparent 11px, var(--b) 0); position: relative; transition: transform .16s cubic-bezier(.2, .8, .2, 1), filter .16s }
-.btn::after { content: ""; position: absolute; right: 0; top: 0; border: 8px solid transparent; border-left-color: var(--k); border-bottom-color: var(--k) }
-.btn:hover { filter: brightness(1.09) } .btn:active { transform: scale(.97) } .btn.small { min-height: 44px; padding: 0 20px; font-size: 15px }
-.btn.white { --b: #fff; --c: #0A3FA6; --k: #A9CFFF } .btn.deep { --b: #0A4CC0; --k: #0A2F7A }
-
-/* the quilt */
-.quilt { width: min(1320px, 100% - 48px); margin: auto; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-flow: dense; column-gap: var(--gap); --gap: 14px }
-/* the gap sits under each tile, so a closed drawer takes no room */
-.tile { margin-bottom: var(--gap) } .wait { opacity: 0 }
-.tile { position: relative; background: var(--sheet); padding: 30px; min-width: 0; display: flex; flex-direction: column; --n: var(--ground); --k: var(--line) }
-.two { grid-column: span 2 } .full, .drawer { grid-column: 1 / -1 }
-.tile p { color: var(--mut) }
-.folded::before, .folded::after { content: ""; position: absolute; right: 0; top: 0; border: var(--fold, 24px) solid transparent; transition: border-width .3s ease-out; pointer-events: none }
-.folded::before { border-right-color: var(--n); border-top-color: var(--n) } .folded::after { border-left-color: var(--k); border-bottom-color: var(--k) }
-.hello { --fold: 46px; --k: #0A2F7A; background: #0B5FE8; color: #fff; padding: 48px; gap: 26px; justify-content: flex-end; min-height: 500px }
-.hello p { font-size: 21px; line-height: 1.48; max-width: 33em; color: #E9F1FF } .hello .cta { display: flex; gap: 12px; flex-wrap: wrap }
-.hello ul { display: flex; flex-wrap: wrap; gap: 4px 24px; font-size: 15px; color: #E9F1FF } .hello :focus-visible { outline-color: #fff }
-.bird { justify-content: center; overflow: hidden } .bird .fold { width: min(78%, 330px); margin: auto }
-
-.red { background: #FDDDE2; --k: #F5536B; --t: #4A0818; --m: #6E2434 } .teal { background: #C9F1EC; --k: #19B7AF; --t: #033B39; --m: #125552 }
-.violet { background: #E7D9FF; --k: #9D66F5; --t: #2C0D63; --m: #4A2C82 } .amber { background: #FDE7B8; --k: #F7A311; --t: #452200; --m: #653C0B }
-.blue { background: #CFE3FF; --k: #2E86FF; --t: #0A2A6B; --m: #26467F }
-.job { padding-bottom: 0; color: var(--t); overflow: clip } .job > .fold { width: 76px; margin: -2px 0 20px -3px } .job h2 { font-size: 29px; max-width: 9.5em } .job p { margin: 8px 0 26px; color: var(--m); max-width: 26em }
-.job h2 button { all: unset; cursor: pointer } .job h2 button::after { content: ""; position: absolute; inset: 0; z-index: 1 }
-.job:has(button:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px }
-.job .more { font-weight: 640; color: var(--t); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; white-space: nowrap }
-.folded.job:hover, .job.open { --fold: 34px } .job { box-shadow: inset 0 0 var(--k); transition: box-shadow .3s ease-out } .job.open { box-shadow: inset 0 6px var(--k) }
-/* a real part of the app, tucked into the paper */
-.peek { margin-top: auto; height: 306px; overflow: hidden; border-radius: 12px 12px 0 0; box-shadow: 0 0 0 1px rgba(10, 20, 50, .13), 0 18px 36px -8px rgba(10, 20, 50, .34); background: var(--app); margin-bottom: -6px; transition: transform .4s cubic-bezier(.2, .8, .2, 1) }
-.peek img { margin-top: calc(var(--y, 0) * -100%) } .folded.job:hover .peek { transform: translateY(-6px) } .two .peek { height: 330px }
-
-.drawer { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .52s cubic-bezier(.4, 0, .2, 1), visibility .52s }
-.drawer > div { min-height: 0; overflow: hidden } .drawer.open { grid-template-rows: 1fr; visibility: visible }
-.in { background: var(--sheet); padding: 52px; margin-bottom: var(--gap); display: grid; grid-template-columns: .8fr 1.2fr; gap: 60px; align-items: center }
-.in > * { opacity: 0; transition: opacity .2s } .drawer.open .in > * { opacity: 1; transition: opacity .4s .16s }
-.txt { display: grid; gap: 20px; justify-items: start } .txt p, .txt li { color: var(--mut); max-width: 34em } .txt h3 { color: var(--ink); margin-bottom: 2px }
-.shot img { border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 24px 54px -18px var(--lift) }
-.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: start } .in.tall { grid-template-columns: .62fr 1.38fr } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start } .mid { width: min(100%, 460px); margin: auto }
-
-/* windows that tile */
-.desk { position: relative; aspect-ratio: 16 / 10; background: var(--desk); border: 8px solid var(--desk); border-radius: 14px; overflow: hidden }
-.w { position: absolute; padding: 4px; transition: left .5s, top .5s, width .5s, height .5s; transition-timing-function: cubic-bezier(.4, 0, .2, 1) }
-.w::before { content: ""; position: absolute; inset: 4px; background: var(--sheet); border-radius: 8px; box-shadow: 0 6px 18px -6px var(--lift) }
-.w b, .w i { position: relative; display: block; margin: 12px 16px 0 } .w b { font-size: 14px; padding-left: 18px }
-.w b::before { content: ""; position: absolute; left: 0; top: 6px; width: 10px; height: 10px; background: var(--wc); clip-path: polygon(0 0, 60% 0, 100% 40%, 100% 100%, 0 100%) }
-.w i { height: 8px; border-radius: 3px; background: var(--line) } .w i:last-child { width: 52% }
-.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px }
-.keys button { min-height: 58px; padding: 0 4px; border: 0; border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--line); font: 600 15px/1.3 Inter; cursor: pointer }
-.keys button:hover { background: var(--sheet2) } .keys small { display: block; font-weight: 500; font-size: 13px; color: var(--mut) }
-.keys [aria-pressed=true] { background: #0A6F6B; color: #fff; box-shadow: none } .keys [aria-pressed=true] small { color: #D5F5F2 }
-
-/* the real panel: pictures of the app, with buttons over its own controls */
-.try { background: #6A2FD6; --k: #3F1590; --fold: 34px; color: #fff; display: grid; grid-template-columns: 1fr 372px; gap: 36px; padding: 88px 40px 0 48px; overflow: clip }
-.try p { color: #EFE6FF; font-size: 19px; max-width: 24em } .try h2 { font-size: 46px } .try .txt { align-content: center; padding-bottom: 48px } .try h3 { color: #fff } .try :focus-visible { outline-color: #0B5FE8; outline-offset: 0 }
-.now { border-left: 3px solid #BD97FA; padding-left: 18px; min-height: 112px } .now p { font-size: 17px }
-.panel { container-type: inline-size; position: relative; aspect-ratio: 900 / 1066; margin-top: auto; overflow: hidden; border-radius: 14px 14px 0 0; background: var(--app); box-shadow: 0 30px 60px -10px rgba(20, 4, 60, .6) }
-.panel button { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 8px; transition: background .15s } .panel button:hover { background: rgba(60, 130, 255, .16) }
-.panel .tab { top: 2.9cqw; height: 8.8cqw } .panel .stat { top: 54.6cqw; height: 10cqw; width: 11.6cqw }
-
-.facts { margin-bottom: 22px } .facts li { padding: 15px 0; border-top: 1px solid rgba(10, 42, 107, .2); color: var(--m); font-size: 16px; line-height: 1.45 } .facts b { display: block; color: var(--t) }
-.calm h2 { max-width: none } .calm .peek { height: 250px } .calm .peek img { margin-top: -5% }
-.num b { font: 770 72px/1 "Inter Tight"; letter-spacing: -.045em; color: var(--accent) } .num span { color: var(--mut); margin-top: 8px }
-.sc, .extra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px 28px; margin-top: 30px } .sc li { display: grid; gap: 12px; justify-items: start; align-content: start; color: var(--mut); font-size: 16px } .sc kbd { font-size: 17px; padding: 9px 11px }
-.extra li { font-size: 16px; line-height: 1.45; color: var(--mut) } .extra b { display: block; color: var(--ink); font-size: 18px; margin-bottom: 4px }
-.pad { padding: 44px 48px } .pad h2 { font-size: 38px } .pad > h2 + p { margin-top: 8px }
 details { margin-top: 28px } summary { min-height: 44px; display: inline-flex; align-items: center; font-weight: 640; color: var(--accent); cursor: pointer; list-style: none } summary::-webkit-details-marker { display: none } details[open] summary { color: var(--mut) }
 .all { columns: 2; column-gap: 48px } .all li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); break-inside: avoid; font-size: 16px; color: var(--mut) } .all kbd { font-size: 14px }
-
-.get { display: grid; grid-template-columns: .7fr 1.3fr; gap: 56px; align-items: center } .get h2 { font-size: 52px } .get .fold { width: 150px }
 .inst { min-width: 0; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); overflow: hidden } .inst [role=tablist] { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); overflow-x: auto }
 .inst [role=tab] { min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--mut); font: 600 15.5px Inter; border-radius: 7px; cursor: pointer; white-space: nowrap } .inst [role=tab]:hover { color: var(--ink) }
 .inst [aria-selected=true] { background: var(--sheet2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line) } .inst [role=tab]:focus-visible { outline-offset: -3px }
 .inst [role=tabpanel] { padding: 26px; min-height: 306px } .inst p, .inst li { color: var(--mut) } .inst ol { padding-left: 22px; display: grid; gap: 12px; margin-bottom: 26px } .inst li::marker { color: var(--accent); font-weight: 700 } .inst p + .cmd { margin-top: 14px } .cmd + p { margin-top: 18px }
 .cmd { display: flex; align-items: start; gap: 10px; background: #0C1836; color: #EAF2FF; border-radius: 9px; padding: 14px 8px 14px 18px }
 .cmd pre { flex: 1; min-width: 0; font: 500 14px/1.7 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; align-self: center } .cmd button { min-width: 78px; min-height: 44px; border: 0; border-radius: 6px; background: #26375F; color: #fff; font: 600 14px Inter; cursor: pointer } .cmd button:hover { background: #324777 }
+.inst { background: var(--sheet) }
+.thanks { display: grid; justify-items: center; text-align: center; gap: 18px; padding-bottom: 76px } .thanks .fig { width: 120px } .thanks h2 { margin: 0; padding: 0; font-size: 52px } .thanks p { max-width: 30em } .thanks .btn { margin-top: 8px }
+.note { font-size: 14px; margin-top: 24px } footer { justify-content: space-between; gap: 12px; padding: 26px 0 44px; border-top: 1px solid var(--line) } footer li a { font-size: 15px }
 
-@media (max-width: 1160px) {
-  .try { grid-template-columns: 1fr 330px; padding-left: 36px; padding-right: 28px; gap: 28px } .try h2 { font-size: 38px }
-  .job { padding-left: 24px; padding-right: 24px } .in { padding: 40px; gap: 40px }
+/* opening: one sheet covers the page and folds into the bird */
+#sheet { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 9; pointer-events: none; overflow: visible }
+.intro .hero, .flies .hero, .flies .thanks .fig { visibility: hidden } .intro nav, .intro header > div, .intro .bar { opacity: 0 } .intro.ready nav, .intro.ready header > div, .intro.ready .bar { opacity: 1; transition: opacity .6s ease }
+#bird { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; overflow: visible; transform-origin: 0 0 }
+
+@media (max-width: 1100px) { .say > div { left: 28px; width: 330px } .say h2 { font-size: 38px } .menu > b { display: none } }
+@media (max-width: 900px) {
+  nav a:not(.logo) { display: none } header { grid-template-columns: 1fr; padding: 8px 0 66px; gap: 20px } .hero { width: 160px; order: -1 }
+  .bar { height: auto; padding: 412px 22px 28px } .menu { height: 64px; padding: 0 4px } .menu > svg { display: none } .tabs { margin: 0; width: 100% } .tabs button { flex: 1; height: 64px; padding: 0; flex-direction: column; justify-content: center; gap: 3px; font-size: 12.5px } .pill { top: 4px; height: 56px }
+  .say { display: grid } .say > div { position: static; grid-area: 1 / 1; width: auto } .say h2 { font-size: 32px } .say p { margin: 8px 0 16px; font-size: 17px } .drop { top: 82px }
+  section:not(.bar) { padding-top: 92px } section > h2 { font-size: 36px; margin-bottom: 24px; padding: 0 } .cols, .get { grid-template-columns: minmax(0, 1fr); gap: 26px } .sc, .extra { grid-template-columns: 1fr 1fr } .get h2, .thanks h2 { font-size: 42px }
 }
-@media (max-width: 980px) {
-  .quilt { grid-template-columns: 1fr 1fr } .bird { display: none } .sc, .extra { grid-template-columns: 1fr 1fr }
-  .in, .in.tall, .get { grid-template-columns: minmax(0, 1fr) } .calm { grid-column: 1 / -1 } .calm .peek { width: min(100%, 440px) }
-  .nav a:not(.btn, .logo) { display: none } .num:has(+ .full) { grid-column: 1 / -1 }
-}
-@media (max-width: 660px) {
-  .quilt, .nav, .foot, .note { width: calc(100% - 28px) } .quilt { grid-template-columns: minmax(0, 1fr); --gap: 10px } .two { grid-column: auto } .nav { height: 70px }
-  .hello { padding: 84px 24px 28px; min-height: 0; --fold: 38px; gap: 22px } .hello p { font-size: 18px } .hello .btn { flex: 1; justify-content: center; white-space: nowrap; padding: 0 16px }
-  .peek { height: 280px } .two .peek { height: 224px } .job h2 { font-size: 27px }
-  .try { grid-template-columns: minmax(0, 1fr); padding: 40px 20px 0; gap: 26px } .pair { grid-template-columns: minmax(0, 1fr) } .try .txt { padding: 0 4px } .try h2 { font-size: 36px } .now { min-height: 90px }
-  .in { padding: 28px 20px; gap: 28px } .three { grid-template-columns: 1fr } .three figure:nth-child(n+2) { display: none } .pad { padding: 32px 20px } .pad h2 { font-size: 31px } .get h2 { font-size: 40px } .get .fold { width: 110px }
-  .keys { grid-template-columns: 1fr 1fr } .extra { grid-template-columns: 1fr; gap: 20px } .sc { gap: 22px 16px } .all { columns: 1 } .num { padding: 22px 24px } .num b { font-size: 58px }
-  .inst [role=tabpanel] { padding: 20px 16px } .inst [role=tab] { padding: 0 12px } .foot { flex-direction: column; align-items: flex-start } .foot ul { justify-content: flex-start; margin-left: -11px }
-}
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important } }
+@media (max-width: 660px) { nav, main, footer { width: calc(100% - 32px) } .extra { grid-template-columns: 1fr; gap: 18px } .all { columns: 1 } .inst [role=tabpanel] { padding: 20px 16px } .inst [role=tab] { padding: 0 12px } footer { flex-direction: column; align-items: flex-start } footer ul { margin-left: -13px } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important } }
 </style>
-<noscript><style>.drawer { grid-template-rows: 1fr; visibility: visible } .in > * { opacity: 1 } .inst [hidden] { display: block !important } .theme, .more { display: none !important }</style></noscript>
+<noscript><style>.say { display: block !important } .say > div { position: static !important; visibility: visible !important; opacity: 1 !important; margin-bottom: 28px } .bar { height: auto !important; padding: 90px 28px 20px !important } .hang, .pill, .theme { display: none !important } .inst [hidden] { display: block !important }</style></noscript>
 </head>
 <body id="top">
 
-<nav class="nav" aria-label="Main">
+<nav aria-label="Main">
   <a class="logo" href="#top"><svg viewBox="5 2 60 60" aria-hidden="true"><path d="M7 7 37 25 21 38Z"/><path opacity=".62" d="M40 26 50 18 47 42 24 39.5Z"/><path d="M53.5 16.5 63 23.5 52 27.5Z"/><path opacity=".85" d="M22 43 46 45.5 9 57Z"/></svg>Perch</a>
-  <div>
-    <a href="#features">Features</a><a href="#shortcuts">Shortcuts</a><a href="#privacy">Privacy</a>
-    <button class="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16A8 8 0 0 0 10 2Z"/><circle cx="10" cy="10" r="7.2"/></svg></button>
-    <a class="btn small" href="#install">Install</a>
-  </div>
+  <div><a href="#features">Features</a><a href="#privacy">Privacy</a><a href="#shortcuts">Shortcuts</a><a href="#install">Install</a><button class="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16A8 8 0 0 0 10 2Z"/><circle cx="10" cy="10" r="7.2"/></svg></button></div>
 </nav>
 
-<main class="quilt">
-  <header class="tile two hello folded">
-    <h1>Your Mac, neatly folded.</h1>
-    <p>Clipboard history, window tiling, a better Alt-Tab, monitor controls and live stats. One small app in your menu bar.</p>
-    <div class="cta"><a class="btn white" href="https://github.com/ishanmalu/Perch/releases/latest/download/Perch.dmg">Download for Mac</a><a class="btn deep" href="https://buymeacoffee.com/ishanmalu">Buy me a coffee</a></div>
-    <ul><li>macOS 14 or later</li><li>Apple silicon and Intel</li><li>Free</li></ul>
+<main>
+  <header>
+    <div>
+      <h1>Your Mac, neatly folded</h1>
+      <p>Perch lives in the menu bar. It keeps what you copy, arranges your windows, minds your monitors and watches how hard the machine is working.</p>
+      <a class="btn" href="https://github.com/ishanmalu/Perch/releases/latest/download/Perch.dmg">Download for Mac</a>
+      <small>Free, for macOS 14 or later. Apple silicon and Intel.</small>
+    </div>
+    <svg class="fig hero" viewBox="0 0 64 64" data-fig="bird" data-pal="blue" aria-hidden="true"></svg>
   </header>
-  <div class="tile bird"><svg class="fold" data-fig="bird" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg></div>
 
-  <article class="tile two job red folded" id="features">
-    <svg class="fold" data-fig="stack" data-pal="red" viewBox="0 0 64 64" aria-hidden="true"></svg>
-    <h2><button type="button" aria-expanded="false" aria-controls="d-clip">Find anything you copied</button></h2>
-    <p>Press <kbd>⌘⇧V</kbd> and type. Perch searches text, links and the words inside copied images. <span class="more" aria-hidden="true">Open</span></p>
-    <figure class="peek"><img class="lt" loading="lazy" src="shots/clipboard-light.webp" width="1360" height="816" alt="Perch's clipboard window: a searchable list with a preview of the selected clip"><img class="dk" loading="lazy" src="shots/clipboard-dark.webp" width="1360" height="816" alt="Perch's clipboard window: a searchable list with a preview of the selected clip"></figure>
-  </article>
-  <section class="drawer" id="d-clip"><div><div class="in">
-    <ul class="txt">
-      <li><h3>Paste it your way</h3><kbd>↩</kbd> keeps the formatting. <kbd>⇧↩</kbd> pastes plain text.</li>
-      <li><h3>Paste several in turn</h3>Pick a few and press <kbd>⌥↩</kbd>. Each <kbd>⌘V</kbd> pastes the next one.</li>
-      <li><h3>Private by default</h3>Password managers are skipped, and so is anything that looks like a key. Keeping keys is a choice you make.</li>
-      <li><h3>As much history as you like</h3>Choose how many clips to keep and for how long. Pinned clips stay.</li>
-    </ul>
-    <figure class="shot mid"><img class="lt" loading="lazy" src="shots/settings-clipboard-light.webp" width="820" height="735" alt="Clipboard settings: how many clips to keep, for how long, and text in images"><img class="dk" loading="lazy" src="shots/settings-clipboard-dark.webp" width="820" height="735" alt="Clipboard settings: how many clips to keep, for how long, and text in images"></figure>
-  </div></div></section>
-
-  <article class="tile job teal folded">
-    <svg class="fold" data-fig="windows" data-pal="teal" viewBox="0 0 64 64" aria-hidden="true"></svg>
-    <h2><button type="button" aria-expanded="false" aria-controls="d-win">Put windows where you want them</button></h2>
-    <p>With a shortcut, a click, or by dragging to an edge. <span class="more" aria-hidden="true">Open</span></p>
-    <figure class="peek" style="--y:.133"><img class="lt" loading="lazy" src="shots/panel-screen-light.webp" width="760" height="803" alt="The Screen tab: a grid of window layouts"><img class="dk" loading="lazy" src="shots/panel-screen-dark.webp" width="760" height="803" alt="The Screen tab: a grid of window layouts"></figure>
-  </article>
-  <section class="drawer" id="d-win"><div><div class="in">
-    <ul class="txt">
-      <li><h3>Halves, thirds, corners or full</h3>Press the same shortcut again and the width changes. Try it here.</li>
-      <li><h3>Alt-Tab for windows</h3>Tap <kbd>⌥Tab</kbd> to jump back. Hold it to see every window, type to filter, or press W to close one.</li>
-      <li><h3>Your desk, in one click</h3>Save which apps are open and where their windows sit. Bring them back yourself, or when you dock.</li>
-    </ul>
-    <div class="mini">
-      <div class="desk" aria-hidden="true"><div class="w" style="--wc:#F7A311"><b>Notes</b><i></i><i></i><i></i></div><div class="w" style="--wc:#2E86FF"><b>Safari</b><i></i><i></i></div><div class="w" style="--wc:#F5536B"><b>Mail</b><i></i><i></i></div></div>
-      <div class="keys" role="group" aria-label="Window layouts"><button type="button" data-l="halves">Halves<small>⌃⌥←</small></button><button type="button" data-l="main">Big left<small>⌃⌥← again</small></button><button type="button" data-l="thirds">Thirds<small>⌃⌥D</small></button><button type="button" data-l="corners">Corners<small>⌃⌥U</small></button></div>
+  <section class="bar" id="features" aria-label="Features">
+    <svg class="sheet" viewBox="0 0 1180 660" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="menu"><svg viewBox="5 2 60 60" aria-hidden="true"><path d="M7 7 37 25 21 38Z"/><path opacity=".62" d="M40 26 50 18 47 42 24 39.5Z"/><path d="M53.5 16.5 63 23.5 52 27.5Z"/><path opacity=".85" d="M22 43 46 45.5 9 57Z"/></svg><b>Perch</b><div class="tabs" role="tablist" aria-label="Features"><i class="pill" aria-hidden="true"></i>
+      <button type="button" role="tab" id="t-clip" aria-controls="f-clip" aria-selected="true" tabindex="0" data-k="clip"><svg class="fig" viewBox="0 0 64 64" data-fig="stack" data-pal="red" aria-hidden="true"></svg>Clipboard</button>
+      <button type="button" role="tab" id="t-win" aria-controls="f-win" aria-selected="false" tabindex="-1" data-k="win"><svg class="fig" viewBox="0 0 64 64" data-fig="windows" data-pal="teal" aria-hidden="true"></svg>Windows</button>
+      <button type="button" role="tab" id="t-stats" aria-controls="f-stats" aria-selected="false" tabindex="-1" data-k="stats"><svg class="fig" viewBox="0 0 64 64" data-fig="pinwheel" data-pal="violet" aria-hidden="true"></svg>Stats</button>
+      <button type="button" role="tab" id="t-disp" aria-controls="f-disp" aria-selected="false" tabindex="-1" data-k="disp"><svg class="fig" viewBox="0 0 64 64" data-fig="display" data-pal="blue" aria-hidden="true"></svg>Displays</button>
+      <button type="button" role="tab" id="t-tools" aria-controls="f-tools" aria-selected="false" tabindex="-1" data-k="tools"><svg class="fig" viewBox="0 0 64 64" data-fig="plane" data-pal="amber" aria-hidden="true"></svg>Tools</button>
+    </div></div>
+    <div class="say">
+      <div role="tabpanel" id="f-clip" aria-labelledby="t-clip" data-p="clip" class="on"><h2>Find anything you copied</h2><p>Search text, links and the words inside copied images.</p><ul><li><b>Paste it your way</b>Keep the formatting, or paste plain text.</li><li><b>Paste several in turn</b>Pick a few. Each ⌘V pastes the next one.</li><li><b>Private by default</b>Password managers are skipped, and so is anything that looks like a key.</li></ul></div>
+      <div role="tabpanel" id="f-win" aria-labelledby="t-win" data-p="win"><h2>Put windows where you want them</h2><p>With a shortcut, a click, or by dragging to an edge.</p><ul><li><b>Halves, thirds, corners or full</b>Press the same shortcut again and the width changes.</li><li><b>Alt-Tab for windows</b>Tap to jump back. Hold to see every window.</li><li><b>Your desk, in one click</b>Save which apps are open and where their windows sit.</li></ul></div>
+      <div role="tabpanel" id="f-stats" aria-labelledby="t-stats" data-p="stats"><h2>Know what your Mac is doing</h2><p>Eight kinds of stats. Choose which ones you see.</p><ul><li><b>See what uses the most</b>End a runaway app without opening Activity Monitor.</li><li><b>Keep one figure in the menu bar</b>Put the processor or memory next to the clock.</li><li><b>Fans and temperatures</b>How fast each fan turns and how warm the Mac is.</li></ul></div>
+      <div role="tabpanel" id="f-disp" aria-labelledby="t-disp" data-p="disp"><h2>Every monitor, under control</h2><p>Brightness, volume, input and resolution for each screen.</p><ul><li><b>External screens too</b>Change them without reaching for their buttons.</li><li><b>Every resolution they support</b>A bad one changes back by itself after 15 seconds.</li><li><b>Save your setup</b>A preset returns when you plug in the same screens.</li></ul></div>
+      <div role="tabpanel" id="f-tools" aria-labelledby="t-tools" data-p="tools"><h2>Small tools, one click away</h2><p>Record a GIF, mark up a screenshot, or clean up.</p><ul><li><b>Wipe your Mac safely</b>A black screen, a locked keyboard or a frozen trackpad.</li><li><b>Get space back</b>Clear fifteen kinds of cache. Everything goes to the Trash.</li><li><b>Remove an app completely</b>Along with the files that it left behind.</li></ul></div>
     </div>
-  </div></div></section>
-
-  <article class="tile job violet folded">
-    <svg class="fold" data-fig="pinwheel" data-pal="violet" viewBox="0 0 64 64" aria-hidden="true"></svg>
-    <h2><button type="button" aria-expanded="false" aria-controls="d-stats">Know what your Mac is doing</button></h2>
-    <p>Eight kinds of stats. Choose which ones you see. <span class="more" aria-hidden="true">Open</span></p>
-    <figure class="peek" style="--y:.133"><img class="lt" loading="lazy" src="shots/stat-cpu-light.webp" width="760" height="803" alt="The System tab: processor load, temperature and the busiest apps"><img class="dk" loading="lazy" src="shots/stat-cpu-dark.webp" width="760" height="803" alt="The System tab: processor load, temperature and the busiest apps"></figure>
-  </article>
-  <section class="drawer" id="d-stats"><div><div class="in tall">
-    <ul class="txt">
-      <li><h3>See what uses the most</h3>End a runaway app without opening Activity Monitor.</li>
-      <li><h3>Keep one figure in the menu bar</h3>Put the processor or memory next to the clock.</li>
-      <li><h3>Fans and temperatures</h3>How fast each fan turns and how warm the Mac is. Perch only reads them.</li>
-    </ul>
-    <div class="three">
-      <figure class="shot"><img class="lt" loading="lazy" src="shots/stat-memory-light.webp" width="760" height="803" alt="Memory use, by app"><img class="dk" loading="lazy" src="shots/stat-memory-dark.webp" width="760" height="803" alt="Memory use, by app"></figure>
-      <figure class="shot"><img class="lt" loading="lazy" src="shots/stat-network-light.webp" width="760" height="803" alt="Network: Wi-Fi speed, traffic and speed test"><img class="dk" loading="lazy" src="shots/stat-network-dark.webp" width="760" height="803" alt="Network: Wi-Fi speed, traffic and speed test"></figure>
-      <figure class="shot"><img class="lt" loading="lazy" src="shots/stat-fans-light.webp" width="760" height="877" alt="Fan speeds and temperatures"><img class="dk" loading="lazy" src="shots/stat-fans-dark.webp" width="760" height="877" alt="Fan speeds and temperatures"></figure>
-    </div>
-  </div></div></section>
-
-  <article class="tile job blue folded">
-    <svg class="fold" data-fig="display" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg>
-    <h2><button type="button" aria-expanded="false" aria-controls="d-disp">Every monitor, under control</button></h2>
-    <p>Brightness, volume, input and resolution for each screen. <span class="more" aria-hidden="true">Open</span></p>
-    <figure class="peek"><img class="lt" loading="lazy" src="shots/settings-displays-light.webp" width="820" height="800" alt="Display settings: presets, resolution and refresh rate"><img class="dk" loading="lazy" src="shots/settings-displays-dark.webp" width="820" height="800" alt="Display settings: presets, resolution and refresh rate"></figure>
-  </article>
-  <section class="drawer" id="d-disp"><div><div class="in">
-    <ul class="txt">
-      <li><h3>External screens too</h3>Change their brightness, contrast, volume and input without reaching for their buttons.</li>
-      <li><h3>Every resolution they support</h3>If a new one goes wrong, it changes back by itself after 15 seconds.</li>
-      <li><h3>Save your setup</h3>A preset returns when you plug in the same screens.</li>
-    </ul>
-    <figure class="shot mid"><img class="lt" loading="lazy" src="shots/settings-displays-light.webp" width="820" height="800" alt="Display settings: presets, resolution, refresh rate and extra brightness"><img class="dk" loading="lazy" src="shots/settings-displays-dark.webp" width="820" height="800" alt="Display settings: presets, resolution, refresh rate and extra brightness"></figure>
-  </div></div></section>
-
-  <article class="tile job amber folded">
-    <svg class="fold" data-fig="plane" data-pal="amber" viewBox="0 0 64 64" aria-hidden="true"></svg>
-    <h2><button type="button" aria-expanded="false" aria-controls="d-tools">Small tools, one click away</button></h2>
-    <p>Record a GIF, mark up a screenshot, or clean up. <span class="more" aria-hidden="true">Open</span></p>
-    <figure class="peek" style="--y:.133"><img class="lt" loading="lazy" src="shots/panel-tools-light.webp" width="760" height="1003" alt="The Tools tab: ten tools and three switches"><img class="dk" loading="lazy" src="shots/panel-tools-dark.webp" width="760" height="1003" alt="The Tools tab: ten tools and three switches"></figure>
-  </article>
-  <section class="drawer" id="d-tools"><div><div class="in">
-    <ul class="txt">
-      <li><h3>Wipe your Mac safely</h3>A black screen, a locked keyboard or a frozen trackpad while you clean.</li>
-      <li><h3>Get space back</h3>Clear fifteen kinds of cache, plus your own folders. Everything goes to the Trash.</li>
-      <li><h3>Remove an app completely</h3>Along with the files that it left behind.</li>
-    </ul>
-    <div class="pair"><figure class="shot"><img class="lt" loading="lazy" src="shots/settings-disk-light.webp" width="620" height="850" alt="Disk clean: a list of caches, each with a check box"><img class="dk" loading="lazy" src="shots/settings-disk-dark.webp" width="620" height="850" alt="Disk clean: a list of caches, each with a check box"></figure><figure class="shot"><img class="lt" loading="lazy" src="shots/settings-uninstall-light.webp" width="820" height="476" alt="Uninstall an app: drop an app here"><img class="dk" loading="lazy" src="shots/settings-uninstall-dark.webp" width="820" height="476" alt="Uninstall an app: drop an app here"></figure></div>
-  </div></div></section>
-
-  <section class="tile two try folded" id="panel">
-    <div class="txt">
-      <h2>This is Perch.<br>Try it.</h2>
-      <p>The real panel, in pictures. Press its three tabs and the colored icons.</p>
-      <div class="now" aria-live="polite"><h3></h3><p></p></div>
-    </div>
-    <div class="panel" role="group" aria-label="The Perch panel"><img src="shots/stat-cpu-light.webp" width="760" height="803" loading="lazy" alt="The Perch panel"></div>
+    <div class="hang"><div class="drop">
+      <div data-p="clip" class="on"><img class="lt" loading="lazy" decoding="async" src="shots/clipboard-light.webp" width="1360" height="816" alt="The clipboard window: a searchable list with a preview"><img class="dk" loading="lazy" decoding="async" src="shots/clipboard-dark.webp" width="1360" height="816" alt="The clipboard window: a searchable list with a preview"></div>
+      <div data-p="win"><img class="lt" loading="lazy" decoding="async" src="shots/panel-screen-light.webp" width="760" height="803" alt="The Screen tab: a grid of window layouts"><img class="dk" loading="lazy" decoding="async" src="shots/panel-screen-dark.webp" width="760" height="803" alt="The Screen tab: a grid of window layouts"></div>
+      <div data-p="stats"><img class="lt" loading="lazy" decoding="async" src="shots/stat-cpu-light.webp" width="760" height="803" alt="The System tab: processor load and the busiest apps"><img class="dk" loading="lazy" decoding="async" src="shots/stat-cpu-dark.webp" width="760" height="803" alt="The System tab: processor load and the busiest apps"></div>
+      <div data-p="disp"><img class="lt" loading="lazy" decoding="async" src="shots/settings-displays-light.webp" width="820" height="800" alt="Display settings: presets, resolution and refresh rate"><img class="dk" loading="lazy" decoding="async" src="shots/settings-displays-dark.webp" width="820" height="800" alt="Display settings: presets, resolution and refresh rate"></div>
+      <div data-p="tools"><img class="lt" loading="lazy" decoding="async" src="shots/panel-tools-light.webp" width="760" height="1003" alt="The Tools tab: ten tools and three switches"><img class="dk" loading="lazy" decoding="async" src="shots/panel-tools-dark.webp" width="760" height="1003" alt="The Tools tab: ten tools and three switches"></div>
+    </div></div>
   </section>
 
-  <section class="tile job blue calm" id="privacy">
-    <svg class="fold" data-fig="envelope" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg>
+  <section id="privacy">
     <h2>Your copies stay on your Mac</h2>
-    <p>No account and no tracking.</p>
-    <ul class="facts">
-      <li><b>Two things go online</b>Update checks and the speed test.</li>
-      <li><b>Your typing is never recorded</b>Snippets, if you turn them on, hold the last 48 characters in memory.</li>
-      <li><b>The history is not encrypted</b>Only your account can read it, and so can an app that you run. <a href="https://github.com/ishanmalu/Perch/blob/main/SECURITY.md">Read the details</a></li>
+    <ul class="cols">
+      <li><h3>No account, no tracking</h3><p>Two things go online: update checks and the speed test.</p></li>
+      <li><h3>Your typing is never recorded</h3><p>Snippets, if you turn them on, hold the last 48 characters in memory.</p></li>
+      <li><h3>The history is not encrypted</h3><p>Only your account can read it, and so can an app that you run. <a href="https://github.com/ishanmalu/Perch/blob/main/SECURITY.md">Read the details</a></p></li>
     </ul>
-    <figure class="peek"><img class="lt" loading="lazy" src="shots/settings-keys-light.webp" width="820" height="725" alt="Settings: copied keys are not kept, and password apps are ignored"><img class="dk" loading="lazy" src="shots/settings-keys-dark.webp" width="820" height="725" alt="Settings: copied keys are not kept, and password apps are ignored"></figure>
+    <p class="note">Perch is a 5 MB download with no outside code libraries. It used 0.4% of one core in the background, measured on one MacBook Pro with Perch 1.10.2, with clipboard history on and the panel closed.</p>
   </section>
 
-  <div class="tile num"><b>5 MB</b><span>to download</span></div>
-  <div class="tile num"><b>0.4%</b><span>of one core in the background*</span></div>
-  <div class="tile num"><b>0</b><span>outside code libraries</span></div>
-
-  <section class="tile full pad" id="shortcuts">
+  <section id="shortcuts">
     <h2>Shortcuts worth knowing</h2>
-    <p>You can change every one of them in Settings.</p>
     <ul class="sc">
       <li><kbd>⌃⌥Space</kbd>Open Perch</li><li><kbd>⌘⇧V</kbd>Clipboard history</li><li><kbd>⌥Tab</kbd>Switch windows</li><li><kbd>⌃⌥←</kbd>Left half, then ⅓ and ⅔</li>
       <li><kbd>⌃⌥↩</kbd>Fill the screen</li><li><kbd>⌃⌥⇧4</kbd>Screenshot and recording</li><li><kbd>⌃⌥N</kbd>Night mode</li><li><kbd>⌃⌥M</kbd>Mute all sound</li>
@@ -311,7 +170,7 @@ details { margin-top: 28px } summary { min-height: 44px; display: inline-flex; a
     </details>
   </section>
 
-  <section class="tile full pad">
+  <section>
     <h2>And a few more folds</h2>
     <ul class="extra">
       <li><b>Screenshots</b>Copy a region, read its text, pick a color, or pin it on top.</li><li><b>Snippets</b>Type <code>;date</code> and it becomes today’s date. Off until you want it.</li><li><b>Night mode</b>Warmer colors by hand or on a schedule.</li><li><b>Focus timer</b>A countdown beside your next meeting.</li>
@@ -319,12 +178,8 @@ details { margin-top: 28px } summary { min-height: 44px; display: inline-flex; a
     </ul>
   </section>
 
-  <section class="tile full pad get" id="install">
-    <div class="txt">
-      <svg class="fold" data-fig="bird" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg>
-      <h2>Get Perch</h2>
-      <p>Free, and ready in about a minute. One person makes Perch, so if something breaks, please <a href="https://github.com/ishanmalu/Perch/issues">say so</a>.</p>
-    </div>
+  <section class="get" id="install">
+    <div><h2>Get Perch</h2><p>Ready in about a minute. One person makes Perch, so if something breaks, please <a href="https://github.com/ishanmalu/Perch/issues">say so</a>.</p></div>
     <div class="inst">
       <div role="tablist" aria-label="Ways to install"><button type="button" role="tab" id="t1" aria-controls="p1" aria-selected="true">Download</button><button type="button" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">One command</button><button type="button" role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">Homebrew</button></div>
       <div role="tabpanel" id="p1" aria-labelledby="t1">
@@ -348,21 +203,28 @@ open -a Perch</pre><button type="button">Copy</button></div>
       </div>
     </div>
   </section>
-</main>
-<p class="note">*Measured on one MacBook Pro with Perch 1.10.2, with clipboard history on and the panel closed.</p>
 
-<footer class="foot">
-  <a class="logo" href="#top"><svg viewBox="5 2 60 60" aria-hidden="true"><path d="M7 7 37 25 21 38Z"/><path opacity=".62" d="M40 26 50 18 47 42 24 39.5Z"/><path d="M53.5 16.5 63 23.5 52 27.5Z"/><path opacity=".85" d="M22 43 46 45.5 9 57Z"/></svg>Perch</a>
-  <ul><li><a href="https://github.com/ishanmalu/Perch/releases">Releases</a></li><li><a href="https://github.com/ishanmalu/Perch/issues">Report a problem</a></li><li><a href="https://github.com/ishanmalu/Perch/blob/main/LICENSE">License</a></li><li><a href="https://buymeacoffee.com/ishanmalu">Buy me a coffee</a></li><li><a href="https://www.linkedin.com/in/ishanmalu/">By Ishan Malu</a></li></ul>
+  <section class="thanks">
+    <svg class="fig" viewBox="0 0 64 64" data-fig="bird" data-pal="blue" aria-hidden="true"></svg>
+    <h2>Perch is free</h2>
+    <p>If it makes your day a little tidier, you can buy me a coffee.</p>
+    <a class="btn" href="https://buymeacoffee.com/ishanmalu">Buy me a coffee</a>
+  </section>
+</main>
+
+<footer>
+  <span>Perch</span>
+  <ul><li><a href="https://github.com/ishanmalu/Perch/releases">Releases</a></li><li><a href="https://github.com/ishanmalu/Perch/issues">Report a problem</a></li><li><a href="https://github.com/ishanmalu/Perch/blob/main/LICENSE">License</a></li><li><a href="https://www.linkedin.com/in/ishanmalu/">By Ishan Malu</a></li></ul>
 </footer>
 
 <script>
 (() => {
-  const root = document.documentElement, $ = (s, e = document) => [...e.querySelectorAll(s)];
+  const root = document.documentElement, $ = (s, e = document) => [...e.querySelectorAll(s)], one = (s) => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches, sysDark = matchMedia("(prefers-color-scheme: dark)");
   const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : sysDark.matches);
+  const rgb = (h) => [0, 2, 4].map((n) => parseInt(h.slice(n, n + 2), 16)), css = (a) => `rgb(${a.map(Math.round).join()})`;
 
-  /* One sheet of paper: every figure is eight triangles, on a 64 grid. */
+  /* every figure is eight triangles, on a 64 grid */
   const FIG = {
     bird: [[7,7,37,25,29,31.5],[7,7,29,31.5,21,38],[40,26,50,18,47,42],[40,26,47,42,24,39.5],[53.5,16.5,63,23.5,52.75,22],[52.75,22,63,23.5,52,27.5],[22,43,46,45.5,27.5,51.25],[22,43,27.5,51.25,9,57]],
     windows: [[5,10,59,10,59,17],[5,10,59,17,5,17],[5,20,31,20,31,54],[5,20,31,54,5,54],[34,20,59,20,59,35.5],[34,20,59,35.5,34,35.5],[34,38.5,59,38.5,59,54],[34,38.5,59,54,34,54]],
@@ -378,131 +240,188 @@ open -a Perch</pre><button type="button">Copy</button></div>
     blue: ["0A2F7A","0B5FE8","2E86FF","6FB1FF","A9CFFF"], teal: ["045E5C","0A8C87","19B7AF","63D6CE","A6EBE4"], violet: ["4B1D95","7C3AED","9D66F5","BD97FA","DBC4FF"],
     amber: ["9A4B00","DB7A06","F7A311","FBC155","FDDF9E"], red: ["8E1230","DC2646","F5536B","FA8C9C","FDC4CC"],
   };
-  const shade = (pal, fig, i) => [0, 2, 4].map((n) => parseInt(PAL[pal][SHADE[fig][i]].slice(n, n + 2), 16));
-  $("svg.fold").forEach((el) => {
-    const { fig, pal } = el.dataset;
-    FIG[fig].forEach((pts, i) => {
-      const p = document.createElementNS("http://www.w3.org/2000/svg", "polygon"), c = "#" + PAL[pal][SHADE[fig][i]];
-      for (const [k, v] of Object.entries({ points: pts.join(" "), fill: c, stroke: c, "stroke-width": ".35", "stroke-linejoin": "round" })) p.setAttribute(k, v);
-      el.append(p);
+  const tone = (pal, fig, i) => PAL[pal][SHADE[fig][i]];
+  const poly = (svg, pts, c, w) => {
+    const p = document.createElementNS(NS, "polygon");
+    for (const [k, v] of Object.entries({ points: pts, fill: c, stroke: c, "stroke-width": w, "stroke-linejoin": "round" })) p.setAttribute(k, v);
+    svg.append(p);
+    return p;
+  };
+  const paint = (p, pts, c) => { p.setAttribute("points", pts); p.setAttribute("fill", c); p.setAttribute("stroke", c); };
+  const fold = (s) => FIG[s.dataset.fig].map((q, i) => poly(s, q.join(" "), "#" + tone(s.dataset.pal, s.dataset.fig, i), ".35"));
+  $(".fig").forEach(fold);
+
+  /* A spring with no bounce, for a list of numbers. It keeps its speed when the goal changes midway, so nothing jumps.
+     Returns true when everything has arrived. */
+  const spring = (now, goal, speed, dt, force) => {
+    let rest = true;
+    now.forEach((v, i) => {
+      const f = force[i] ?? force[0], e = Math.exp(-f * dt), d = v - goal[i], s = (speed[i] + f * d) * dt;
+      now[i] = goal[i] + (d + s) * e; speed[i] = (speed[i] - f * s) * e;
+      if (Math.abs(now[i] - goal[i]) > .05 || Math.abs(speed[i]) > .5) rest = false;
+    });
+    return rest;
+  };
+
+  /* The bird rests beside the section being read, and flies on when the page moves to the next one. */
+  const fly = () => {
+    if (still || one("#bird")) return;
+    const el = document.createElementNS(NS, "svg"), hero = one(".hero"), bar = one(".bar"), size = hero.getBoundingClientRect().width;
+    Object.assign(el.dataset, { fig: "bird", pal: "blue" });
+    el.id = "bird"; el.setAttribute("viewBox", "0 0 64 64"); el.setAttribute("width", size); el.setAttribute("height", size); el.setAttribute("aria-hidden", "true");
+    const ps = fold(el), small = () => innerWidth <= 900;
+    const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY, w: r.width }; };
+    /* each place gives x, y, width and the way the bird looks: 1 right, -1 left */
+    const beside = (h, near) => () => {
+      const r = box(h), m = box(one("main")), w = small() ? 60 : 88, words = document.createRange();
+      words.selectNodeContents(h);
+      if (near && !small()) return [box(words).r + 26, r.b - w + 4, w, -1];
+      return [m.r - w, small() && !near ? r.t - w - 4 : r.b - w + 4, w, -1];
+    };
+    const places = [
+      [hero, () => { const r = box(hero); return [r.l, r.t, r.w, 1]; }],
+      [bar, () => { const r = box(bar), w = small() ? 58 : 80; return [small() ? r.r - w - 16 : r.l + r.w * .52, r.t - w * .9, w, -1]; }],
+      ...$("main > section:not(.bar, .get, .thanks) > h2").map((h, i) => [h, beside(h, i % 2 && !small())]),
+      [one(".get"), () => { if (small()) return beside(one(".get h2"), true)(); const r = box(one(".inst")), w = 84; return [r.r - w - 24, r.t - w * .9, w, -1]; }],
+      [one(".thanks"), () => { const r = box(one(".thanks .fig")); return [r.l, r.t, r.w, 1]; }],
+    ];
+    const here = () => {
+      if (scrollY < 40) return places[0];
+      if (scrollY + innerHeight > root.scrollHeight - 60) return places.at(-1);
+      const line = scrollY + innerHeight * .62;
+      return places.filter(([e]) => box(e).t < line).at(-1) || places[0];
+    };
+    let place = here(), goal = place[1](), now = [...goal], speed = [0, 0, 0, 0], frame = 0, last = 0, beat = 0, flap = 0, lean = 0;
+    const show = () => {
+      const [x, y, w, face] = now, k = w / size, wing = Math.sin(beat) * flap;
+      el.style.transform = `translate(${(x + w / 2).toFixed(2)}px,${(y + w / 2).toFixed(2)}px) rotate(${lean.toFixed(2)}deg) scale(${(face * k).toFixed(4)},${k.toFixed(4)}) translate(${-size / 2}px,${-size / 2}px)`;
+      /* both wings turn on the edge that touches the body; only their tips travel */
+      const q = FIG.bird.map((t) => [...t]), up = wing * 15 + flap * 9, low = wing * 9;
+      q[0][1] += up; q[1][1] += up; q[6][5] -= low * .4; q[7][3] -= low * .4; q[7][5] -= low;
+      ps.forEach((p, i) => p.setAttribute("points", q[i].map((v) => v.toFixed(2)).join(" ")));
+    };
+    const step = (t) => {
+      const dt = Math.min(.034, (t - last) / 1000 || .016); last = t;
+      const aim = [...goal], side = goal[0] - now[0];
+      if (Math.hypot(side, goal[1] - now[1]) > 130 && Math.abs(side) > 60) aim[3] = Math.sign(side); /* look where it flies, turn round before landing */
+      /* sideways is faster than up and down, which bends the path */
+      const rest = spring(now, aim, speed, dt, [2.9, 2.2, 2.6, 6]), fast = Math.min(1, Math.hypot(speed[0], speed[1]) / 300);
+      flap += (fast - flap) * Math.min(1, dt * 7); beat += dt * (8 + 7 * fast);
+      lean += (Math.max(-16, Math.min(16, speed[1] / 60)) * Math.sign(now[3]) - lean) * Math.min(1, dt * 6);
+      if (rest && flap < .01) { now = [...goal]; flap = lean = 0; frame = 0; return show(); }
+      show();
+      frame = requestAnimationFrame(step);
+    };
+    const check = () => {
+      const p = here();
+      if (p === place) return;
+      place = p; goal = p[1]();
+      if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); }
+    };
+    show(); document.body.append(el); root.classList.add("flies");
+    addEventListener("scroll", check, { passive: true });
+    /* when the page changes height, go along at once */
+    new ResizeObserver(() => { place = here(); goal = place[1](); if (!frame) now = [...goal]; show(); }).observe(document.body);
+  };
+
+  /* opening. Each pair of triangles keeps its shared crease all the way. */
+  if (root.classList.contains("intro")) {
+    const svg = document.createElementNS(NS, "svg"), hero = one(".hero"), T = 1600, base = rgb("0B5FE8"), CREASE = [0, -10, 8, -4, -14, 6, 10, -6];
+    const FROM = [[0,0,.5,0,.5,.5],[0,0,.5,.5,0,.5],[.5,0,1,0,1,.5],[.5,0,1,.5,.5,.5],[.5,.5,1,.5,.5,1],[.5,1,1,.5,1,1],[0,.5,.5,.5,.5,1],[0,.5,.5,1,0,1]];
+    const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    svg.id = "sheet"; svg.setAttribute("aria-hidden", "true"); document.body.append(svg);
+    const ps = FROM.map(() => poly(svg, "", "#0B5FE8", 1));
+    let t0 = 0;
+    const step = (now) => {
+      t0 ||= now;
+      const t = Math.min(1, (now - t0) / T), r = hero.getBoundingClientRect(), u = r.width / 64, crease = Math.min(1, t / .16);
+      ps.forEach((p, i) => {
+        const k = ease((t - .12 - [0, .05, .1, .03][i >> 1]) / .76), end = rgb(tone("blue", "bird", i)), turn = Math.sin(Math.PI * k) * -26;
+        paint(p, FROM[i].map((v, j) => { const a = v * (j % 2 ? innerHeight : innerWidth), b = (j % 2 ? r.top : r.left) + FIG.bird[i][j] * u; return (a + (b - a) * k).toFixed(1); }).join(" "),
+          css(base.map((v, j) => v + CREASE[i] * crease * (1 - k) + (end[j] - v) * k + turn)));
+      });
+      if (t > .64) root.classList.add("ready");
+      if (t < 1) return requestAnimationFrame(step);
+      fly(); svg.remove(); root.classList.remove("intro", "ready");
+    };
+    requestAnimationFrame(step);
+  } else fly();
+
+  /* features. Each has its paper (three pieces of four corners, and their colors) and the size of its panel. */
+  const LOOK = {
+    clip: { p: [[0,0,620,0,470,300,0,500],[620,0,1180,0,1180,210,470,300],[470,300,1180,210,1180,660,0,660]], c: ["FA8C9C","FDC4CC","F5536B"], w: 620, h: 372 },
+    win: { p: [[0,0,420,0,560,330,0,470],[420,0,1180,0,1180,400,560,330],[560,330,1180,400,1180,660,0,660]], c: ["63D6CE","A6EBE4","19B7AF"], w: 400, h: 422 },
+    stats: { p: [[0,0,780,0,610,320,0,230],[780,0,1180,0,1180,560,610,320],[610,320,1180,560,1180,660,0,660]], c: ["BD97FA","DBC4FF","9D66F5"], w: 400, h: 422 },
+    disp: { p: [[0,0,300,0,520,380,0,560],[300,0,1180,0,1180,300,520,380],[520,380,1180,300,1180,660,0,660]], c: ["A9CFFF","6FB1FF","2E86FF"], w: 440, h: 429 },
+    tools: { p: [[0,0,540,0,690,290,0,390],[540,0,1180,0,1180,250,690,290],[690,290,1180,250,1180,660,0,660]], c: ["FBC155","FDDF9E","F7A311"], w: 400, h: 528 },
+  };
+  /* the last piece also covers the left side below the first one */
+  Object.values(LOOK).forEach(({ p }) => p[2].push(0, p[0][7]));
+  const bar = one(".bar"), drop = one(".drop"), pill = one(".pill"), tabs = $(".tabs [role=tab]"), parts = $(".bar [data-p]");
+  const bits = LOOK.clip.p.map(() => poly(one(".sheet"), "", "#fff", 1)), night = rgb("0B1226");
+  let key = "clip", now = null, speed = null, goal = null, frame = 0, last = 0;
+  /* one list holds everything that moves: panel x, width, height; highlight x, width; paper colors; paper corners */
+  const aim = () => {
+    const L = LOOK[key], tab = tabs.find((t) => t.dataset.k === key), b = bar.getBoundingClientRect(), t = tab.getBoundingClientRect(), small = innerWidth <= 900, left = innerWidth > 1100 ? 496 : 376, room = b.width - left - 24; /* left: where the text ends */
+    const w = small ? Math.min(b.width - 44, 340) : Math.min(L.w, room), h = small ? 306 : (L.h * w) / L.w;
+    const x = small ? (b.width - w) / 2 : Math.max(left, Math.min(b.width - w - 24, t.left - b.left + t.width / 2 - w / 2));
+    parts.forEach((p) => { if (p.parentNode === drop) p.style.width = (small ? (p.dataset.p === "clip" ? 540 : w) : Math.min(LOOK[p.dataset.p].w, room)) + "px"; });
+    goal = [x, w, h, tab.offsetLeft + 3, tab.offsetWidth - 6, ...L.c.flatMap((c) => rgb(c).map((v, i) => (isDark() ? v * .42 + night[i] * .58 : v))), ...L.p.flat()];
+  };
+  const put = () => {
+    drop.style.transform = `translate3d(${now[0].toFixed(2)}px,0,0)`; drop.style.width = now[1].toFixed(2) + "px"; drop.style.height = now[2].toFixed(2) + "px";
+    pill.style.transform = `translate3d(${now[3].toFixed(2)}px,0,0)`; pill.style.width = now[4].toFixed(2) + "px";
+    bits.forEach((p, i) => paint(p, now.slice(14 + i * 8, i < 2 ? 22 + i * 8 : undefined).map((v) => v.toFixed(1)).join(" "), css(now.slice(5 + i * 3, 8 + i * 3))));
+  };
+  const motion = (t) => {
+    const dt = Math.min(.034, (t - last) / 1000 || .016), rest = spring(now, goal, speed, dt, [12]);
+    last = t;
+    if (rest) now = [...goal];
+    put();
+    frame = rest ? 0 : requestAnimationFrame(motion);
+  };
+  const go = (snap) => {
+    aim();
+    if (snap || still || !now) { cancelAnimationFrame(frame); frame = 0; now = [...goal]; speed = goal.map(() => 0); return put(); }
+    if (!frame) { last = performance.now(); frame = requestAnimationFrame(motion); }
+  };
+  const open = (k) => {
+    if (k === key) return;
+    key = k;
+    tabs.forEach((t) => { const on = t.dataset.k === k; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; });
+    parts.forEach((p) => p.classList.toggle("on", p.dataset.p === k));
+    go();
+  };
+  let wait;
+  tabs.forEach((t, i) => {
+    /* a short pause, so passing over an icon does not open it */
+    t.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { clearTimeout(wait); wait = setTimeout(open, 60, t.dataset.k); } });
+    t.addEventListener("pointerleave", () => clearTimeout(wait));
+    t.addEventListener("click", () => open(t.dataset.k));
+    t.addEventListener("keydown", (e) => {
+      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; open(n.dataset.k); n.focus(); }
     });
   });
+  go(true);
+  let wide = 0;
+  new ResizeObserver(() => { if (bar.offsetWidth !== wide) { wide = bar.offsetWidth; go(true); } }).observe(bar);
+  document.fonts?.ready.then(() => go(true));
+  new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { bar.classList.add("seen"); o.disconnect(); } }, { threshold: .2 }).observe(bar);
 
-  /* what is below the first screen fades in once */
-  if (!still) {
-    const seen = new IntersectionObserver((es) => es.forEach(({ isIntersecting, target: el }) => {
-      if (!isIntersecting) return;
-      seen.unobserve(el);
-      el.classList.remove("wait");
-      el.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 600, easing: "cubic-bezier(.22,.8,.3,1)" });
-    }), { threshold: 0.08 });
-    $(".quilt > .tile").forEach((el) => {
-      if (el.getBoundingClientRect().top < innerHeight) return;
-      el.classList.add("wait");
-      seen.observe(el);
-    });
-  }
-
-  /* a feature opens in place */
-  const doors = $(".job button[aria-controls]"), drawer = (b) => document.getElementById(b.getAttribute("aria-controls"));
-  const set = (b, on) => {
-    const tile = b.closest(".tile");
-    b.setAttribute("aria-expanded", on);
-    tile.classList.toggle("open", on);
-    tile.querySelector(".more").textContent = on ? "Close" : "Open";
-    drawer(b).classList.toggle("open", on);
-  };
-  /* While drawers change height, the page scrolls by the same amount, so the pressed tile stays put, and glides to where the
-     open feature fits. Scrolling or a key ends the glide only: the height change still must not move the page. */
-  let frame = 0, held = false;
-  ["wheel", "touchstart", "keydown"].forEach((e) => addEventListener(e, () => (held = true), { passive: true }));
-  const place = (tile) => tile.getBoundingClientRect().top + scrollY;
-  const follow = (tile, was, by) => {
-    cancelAnimationFrame(frame);
-    held = false;
-    const t0 = performance.now(), ms = still ? 0 : 560;
-    let done = 0, owed = 0;
-    const step = (now) => {
-      const t = ms ? Math.min(1, Math.max(0, (now - t0) / ms)) : 1, k = t * t * (3 - 2 * t), at = place(tile), y = scrollY;
-      owed += at - was + (held ? 0 : by * (k - done));
-      was = at; done = k;
-      scrollBy({ top: owed, behavior: "instant" });
-      owed -= scrollY - y;
-      if (Math.abs(owed) > 1) owed = 0; /* the end of the page */
-      if (t < 1) frame = requestAnimationFrame(step);
-    };
-    step(t0);
-  };
-  doors.forEach((b) => b.addEventListener("click", () => {
-    const on = b.getAttribute("aria-expanded") !== "true", tile = b.closest(".tile"), r = tile.getBoundingClientRect(), was = place(tile);
-    const top = r.bottom + parseFloat(getComputedStyle(tile).marginBottom), end = top + drawer(b).querySelector(".in").offsetHeight;
-    doors.forEach((x) => set(x, x === b && on));
-    follow(tile, was, on ? Math.max(0, Math.min(end - innerHeight + 20, top - 90)) : 0);
-  }));
-
-  /* windows that tile */
-  const LAY = {
-    loose: [[6,10,46,58],[36,26,44,56],[52,8,42,48]], halves: [[0,0,50,100],[50,0,50,100],[50,0,50,100]], main: [[0,0,60,100],[60,0,40,50],[60,50,40,50]],
-    thirds: [[0,0,33.33,100],[33.33,0,33.34,100],[66.67,0,33.33,100]], corners: [[0,0,50,50],[50,0,50,50],[0,50,100,50]],
-  };
-  const wins = $(".w"), lays = $("[data-l]");
-  const arrange = (k) => {
-    LAY[k].forEach((r, i) => ["left", "top", "width", "height"].forEach((p, j) => wins[i].style.setProperty(p, r[j] + "%")));
-    lays.forEach((x) => x.setAttribute("aria-pressed", x.dataset.l === k));
-  };
-  lays.forEach((x) => x.addEventListener("click", () => arrange(x.dataset.l)));
-  arrange("loose");
+  /* get the pictures ready before the first one is opened */
   new IntersectionObserver((e, o) => {
     if (!e[0].isIntersecting) return;
     o.disconnect();
-    setTimeout(() => lays.some((x) => x.getAttribute("aria-pressed") === "true") || arrange("main"), still ? 0 : 700);
-  }, { threshold: 0.4 }).observe(document.querySelector(".mini"));
+    $("img", drop).filter((i) => getComputedStyle(i).display !== "none").forEach((i) => { i.loading = "eager"; i.decode().catch(() => {}); });
+  }, { rootMargin: "600px" }).observe(bar);
 
-  /* the real panel */
-  const VIEW = {
-    "stat-cpu": ["Processor", "The load now, and the apps that use the most. One click shows each core."],
-    "stat-gpu": ["Graphics", "How busy the graphics chip is, and how warm."],
-    "stat-memory": ["Memory", "What is in use, and which apps hold it."],
-    "stat-disk": ["Disk", "Free space, and what is read and written now."],
-    "stat-battery": ["Battery", "Charge, health, cycles and temperature."],
-    "stat-network": ["Network", "Your Wi-Fi link, traffic, and a speed test when you ask."],
-    "stat-sound": ["Sound", "The volume, the speaker, and which apps are playing."],
-    "stat-fans": ["Fans", "Each fan’s speed, beside the temperatures."],
-    "panel-screen": ["Screen", "Window layouts, brightness, resolution and night mode."],
-    "panel-tools": ["Tools", "A focus timer, ten tools, and the switches you use most."],
-  };
-  const panel = document.querySelector(".panel"), pic = panel.querySelector("img"), say = document.querySelector(".now");
-  let at = "stat-cpu", lastStat = at;
-  const show = async (v) => {
-    at = v;
-    const stat = v.startsWith("stat-"), src = `shots/${v}-${isDark() ? "dark" : "light"}.webp`, next = new Image();
-    if (stat) lastStat = v;
-    [say.firstChild.textContent, say.lastChild.textContent] = VIEW[v];
-    stats.forEach((b) => { b.hidden = !stat; b.setAttribute("aria-pressed", b.view === v); });
-    tabs.forEach((b, i) => b.setAttribute("aria-pressed", [stat, v === "panel-screen", v === "panel-tools"][i]));
-    next.src = src;
-    await next.decode().catch(() => {});
-    if (at !== v) return;
-    pic.src = src; pic.height = next.naturalHeight || 803;
-    pic.alt = `The Perch panel, showing ${VIEW[v][0]}`;
-  };
-  const spot = (cls, left, name, go, wide) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = cls; b.style.left = left + "cqw"; if (wide) b.style.width = wide + "cqw"; b.title = name; b.setAttribute("aria-label", name);
-    b.addEventListener("click", () => show(go()));
-    panel.append(b);
-    return b;
-  };
-  const tabs = [spot("tab", 15, "System", () => lastStat, 25), spot("tab", 40, "Screen", () => "panel-screen", 24.2), spot("tab", 64.2, "Tools", () => "panel-tools", 20.8)];
-  const stats = Object.keys(VIEW).filter((v) => v.startsWith("stat-")).map((v, i) => Object.assign(spot("stat", 3.33 + i * 11.67, VIEW[v][0], () => v), { view: v }));
-  show(at);
-
-  document.querySelector(".theme").addEventListener("click", () => {
+  one(".theme").addEventListener("click", () => {
     root.dataset.theme = isDark() ? "light" : "dark";
     try { localStorage.setItem("perch-theme", root.dataset.theme); } catch (e) {}
-    show(at);
+    go();
   });
-  sysDark.addEventListener("change", () => show(at));
+  sysDark.addEventListener("change", () => go());
 
   /* install */
   const ways = $(".inst [role=tab]"), pick = (n) => ways.forEach((x, i) => {
