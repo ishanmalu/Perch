@@ -59,6 +59,12 @@ hdiutil attach "$tmp/Perch.dmg" -nobrowse -noautoopen -quiet -mountpoint "$tmp/m
   || die "Could not open the disk image."
 [ -d "$tmp/mnt/Perch.app" ] || die "The disk image did not contain Perch."
 
+# The checksum comes from the same release, so it only proves the download is
+# whole. The signature proves who built it.
+signed_by='anchor apple generic and identifier "com.ishanmalu.perch" and certificate leaf[subject.OU] = "33CCR6MWX8"'
+codesign --verify --deep --strict -R="$signed_by" "$tmp/mnt/Perch.app" 2>/dev/null \
+  || die "This copy is not signed by Perch's developer. Nothing was installed."
+
 if pgrep -f "Perch.app/Contents/MacOS/Perch" >/dev/null 2>&1; then
   say "Quitting the running copy"
   osascript -e 'quit app "Perch"' 2>/dev/null || true
