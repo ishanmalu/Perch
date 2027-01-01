@@ -4,11 +4,24 @@ All notable changes to Perch. Versions follow [semver](https://semver.org),
 and each heading below corresponds to a published
 [release](https://github.com/ishanmalu/Perch/releases).
 
-## Unreleased
+## [1.12.2] — 2027-01-01
 
 ### Changed
 - **Perch is no longer open source.** It stays free to download and use, under
   its own [licence](LICENSE). Versions up to 1.12.1 keep the MIT licence.
+- **Updates are noticed while Perch stays open.** With automatic checks on, it
+  looks once a day and not only when it starts.
+
+### Fixed
+- An update that fails the signature check is deleted. Before, Perch refused it
+  but still put the download in your Downloads folder.
+- Perch no longer hangs when an update installs during a screen recording. It
+  saves the recording first.
+- "Old downloads" leaves files that arrived recently, and folders with recent
+  files inside.
+- "Clear Everything" also removes the part of the history Perch could not read.
+- Copying text from a large screenshot no longer freezes Perch.
+- Perch stops reading your calendar when you turn the next meeting off.
 
 ## [1.12.1] — 2026-12-31
 
