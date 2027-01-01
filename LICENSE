@@ -1,0 +1,28 @@
+Perch License
+
+Copyright (c) 2026-2027 Ishan Malu. All rights reserved.
+
+You may download, install and use Perch free of charge, for personal or
+commercial work, on any number of Macs.
+
+Without written permission from the copyright holder, you may not:
+
+- sell, rent, sublicense or redistribute Perch, or upload it elsewhere;
+- modify Perch or make derivative works from it;
+- reverse engineer, decompile or disassemble it, except where the law allows
+  this regardless of this limit;
+- remove or change its name, notices or signature.
+
+Links to https://perch.ishanmalu.dev and package managers that download Perch
+from its official releases are welcome.
+
+Versions up to and including 1.12.1 were published under the MIT License.
+Copies received under that license keep it. This license applies to every
+later version, and to this repository's contents from 2027-01-01.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

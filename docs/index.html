@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perch: clipboard, windows and more in your Mac's menu bar</title>
+<meta name="description" content="Perch is a free Mac menu bar app: searchable clipboard history, window tiling, Alt-Tab for windows, monitor brightness and resolution, and live stats. macOS 14 or later.">
+<link rel="icon" href="perch-icon.png">
+<link rel="apple-touch-icon" href="perch-icon.png">
+<link rel="canonical" href="https://perch.ishanmalu.dev/">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="fonts/fonts.css">
+<meta property="og:site_name" content="Perch">
+<meta property="og:title" content="Perch: clipboard, windows and more in your Mac's menu bar">
+<meta property="og:description" content="Searchable clipboard history, window tiling, a better Alt-Tab, monitor controls and live stats in one small app. Free to download.">
+<meta property="og:url" content="https://perch.ishanmalu.dev/">
+<meta property="og:image" content="https://perch.ishanmalu.dev/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A blue origami bird beside the line: Your Mac, neatly folded.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#E3EDFC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B1226" media="(prefers-color-scheme: dark)">
+<!-- release.yml reads softwareVersion here, so a release cannot ship with an old homepage. -->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Perch","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 14 or later","softwareVersion":"1.12.1","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/ishanmalu/Perch/releases/latest/download/Perch.dmg","url":"https://perch.ishanmalu.dev/","license":"https://github.com/ishanmalu/Perch/blob/main/LICENSE"}
+</script>
+<script>try { const t = localStorage.getItem("perch-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<style>
+:root {
+  --ground: #E3EDFC; --sheet: #fff; --sheet2: #F3F7FE; --ink: #0C1836; --mut: #4A5B80; --line: #D3DFF3;
+  --accent: #0B5FE8; --btn: #0B5FE8; --lift: rgba(10, 47, 122, .2); --desk: #A9CBFA; --app: #F1F2F4; color-scheme: light;
+}
+/* Applied by choice and by the system setting; an explicit light choice wins. */
+:root[data-theme=dark] {
+  --ground: #0B1226; --sheet: #141E3A; --sheet2: #101932; --ink: #EFF4FF; --mut: #AAB8D8; --line: #2B3963;
+  --accent: #7DB4FF; --btn: #2470EE; --lift: rgba(0, 0, 0, .45); --desk: #1B2B57; --app: #25272E; color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) {
+  --ground: #0B1226; --sheet: #141E3A; --sheet2: #101932; --ink: #EFF4FF; --mut: #AAB8D8; --line: #2B3963;
+  --accent: #7DB4FF; --btn: #2470EE; --lift: rgba(0, 0, 0, .45); --desk: #1B2B57; --app: #25272E; color-scheme: dark;
+} }
+
+* { box-sizing: border-box }
+html { overflow-anchor: none; scroll-behavior: smooth; scroll-padding-top: 20px; -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.55 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip }
+h1, h2, h3 { font-family: "Inter Tight", Inter, sans-serif; font-weight: 740; letter-spacing: -.03em; line-height: 1.08; text-wrap: balance; margin: 0 }
+h1 { font-size: clamp(52px, 7.4vw, 104px); line-height: .94; max-width: 8em; letter-spacing: -.035em }
+h2 { font-size: 32px } h3 { font-size: 20px; letter-spacing: -.015em; line-height: 1.25 }
+p, ul, ol, dl, dd, pre, figure { margin: 0; padding: 0 } p { text-wrap: pretty } ul { list-style: none } a { color: inherit }
+img { display: block; width: 100%; height: auto } .fold { display: block; overflow: visible } [hidden] { display: none !important }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px }
+kbd { font: 600 .84em/1 Inter, sans-serif; padding: 5px 7px; background: var(--sheet); color: var(--ink); border-radius: 5px; box-shadow: 0 0 0 1px var(--line), 0 2px 0 var(--line); white-space: nowrap }
+code { font: .88em ui-monospace, Menlo, monospace }
+/* Each picture comes in both themes; a hidden one is never downloaded. */
+.dk { display: none } :root[data-theme=dark] .lt { display: none } :root[data-theme=dark] .dk { display: block }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .lt { display: none } :root:not([data-theme=light]) .dk { display: block } }
+
+.nav, .foot { width: min(1320px, 100% - 48px); margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.nav { height: 84px } .nav div, .foot ul { display: flex; align-items: center; flex-wrap: wrap }
+.nav a:not(.btn, .logo), .foot li a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 13px; text-decoration: none; font-size: 16px; font-weight: 520; color: var(--mut) }
+.nav a:not(.btn, .logo):hover, .foot li a:hover, .theme:hover { color: var(--ink) }
+.logo { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 750 22px/1 "Inter Tight", Inter; letter-spacing: -.02em; text-decoration: none }
+.logo svg { width: 30px; height: 30px; fill: var(--accent); stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round }
+.theme { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mut); cursor: pointer; display: grid; place-items: center; margin-right: 8px }
+.theme svg { width: 20px; fill: currentColor } .theme circle { fill: none; stroke: currentColor; stroke-width: 1.6 }
+.foot { padding: 36px 0 52px } .foot ul { justify-content: flex-end } .foot li a { font-size: 15px; padding: 0 11px }
+.note { width: min(1320px, 100% - 48px); margin: 20px auto 0; font-size: 14px; color: var(--mut) }
+
+.btn { --b: var(--btn); --c: #fff; --k: #06409F; display: inline-flex; align-items: center; min-height: 52px; padding: 0 28px; font-weight: 640; text-decoration: none; color: var(--c); background: linear-gradient(225deg, transparent 11px, var(--b) 0); position: relative; transition: transform .16s cubic-bezier(.2, .8, .2, 1), filter .16s }
+.btn::after { content: ""; position: absolute; right: 0; top: 0; border: 8px solid transparent; border-left-color: var(--k); border-bottom-color: var(--k) }
+.btn:hover { filter: brightness(1.09) } .btn:active { transform: scale(.97) } .btn.small { min-height: 44px; padding: 0 20px; font-size: 15px }
+.btn.white { --b: #fff; --c: #0A3FA6; --k: #A9CFFF } .btn.deep { --b: #0A4CC0; --k: #0A2F7A }
+
+/* the quilt */
+.quilt { width: min(1320px, 100% - 48px); margin: auto; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-flow: dense; column-gap: var(--gap); --gap: 14px }
+/* the gap sits under each tile, so a closed drawer takes no room */
+.tile { margin-bottom: var(--gap) } .wait { opacity: 0 }
+.tile { position: relative; background: var(--sheet); padding: 30px; min-width: 0; display: flex; flex-direction: column; --n: var(--ground); --k: var(--line) }
+.two { grid-column: span 2 } .full, .drawer { grid-column: 1 / -1 }
+.tile p { color: var(--mut) }
+.folded::before, .folded::after { content: ""; position: absolute; right: 0; top: 0; border: var(--fold, 24px) solid transparent; transition: border-width .3s ease-out; pointer-events: none }
+.folded::before { border-right-color: var(--n); border-top-color: var(--n) } .folded::after { border-left-color: var(--k); border-bottom-color: var(--k) }
+.hello { --fold: 46px; --k: #0A2F7A; background: #0B5FE8; color: #fff; padding: 48px; gap: 26px; justify-content: flex-end; min-height: 500px }
+.hello p { font-size: 21px; line-height: 1.48; max-width: 33em; color: #E9F1FF } .hello .cta { display: flex; gap: 12px; flex-wrap: wrap }
+.hello ul { display: flex; flex-wrap: wrap; gap: 4px 24px; font-size: 15px; color: #E9F1FF } .hello :focus-visible { outline-color: #fff }
+.bird { justify-content: center; overflow: hidden } .bird .fold { width: min(78%, 330px); margin: auto }
+
+.red { background: #FDDDE2; --k: #F5536B; --t: #4A0818; --m: #6E2434 } .teal { background: #C9F1EC; --k: #19B7AF; --t: #033B39; --m: #125552 }
+.violet { background: #E7D9FF; --k: #9D66F5; --t: #2C0D63; --m: #4A2C82 } .amber { background: #FDE7B8; --k: #F7A311; --t: #452200; --m: #653C0B }
+.blue { background: #CFE3FF; --k: #2E86FF; --t: #0A2A6B; --m: #26467F }
+.job { padding-bottom: 0; color: var(--t); overflow: clip } .job > .fold { width: 76px; margin: -2px 0 20px -3px } .job h2 { font-size: 29px; max-width: 9.5em } .job p { margin: 8px 0 26px; color: var(--m); max-width: 26em }
+.job h2 button { all: unset; cursor: pointer } .job h2 button::after { content: ""; position: absolute; inset: 0; z-index: 1 }
+.job:has(button:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px }
+.job .more { font-weight: 640; color: var(--t); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; white-space: nowrap }
+.folded.job:hover, .job.open { --fold: 34px } .job { box-shadow: inset 0 0 var(--k); transition: box-shadow .3s ease-out } .job.open { box-shadow: inset 0 6px var(--k) }
+/* a real part of the app, tucked into the paper */
+.peek { margin-top: auto; height: 306px; overflow: hidden; border-radius: 12px 12px 0 0; box-shadow: 0 0 0 1px rgba(10, 20, 50, .13), 0 18px 36px -8px rgba(10, 20, 50, .34); background: var(--app); margin-bottom: -6px; transition: transform .4s cubic-bezier(.2, .8, .2, 1) }
+.peek img { margin-top: calc(var(--y, 0) * -100%) } .folded.job:hover .peek { transform: translateY(-6px) } .two .peek { height: 330px }
+
+.drawer { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .52s cubic-bezier(.4, 0, .2, 1), visibility .52s }
+.drawer > div { min-height: 0; overflow: hidden } .drawer.open { grid-template-rows: 1fr; visibility: visible }
+.in { background: var(--sheet); padding: 52px; margin-bottom: var(--gap); display: grid; grid-template-columns: .8fr 1.2fr; gap: 60px; align-items: center }
+.in > * { opacity: 0; transition: opacity .2s } .drawer.open .in > * { opacity: 1; transition: opacity .4s .16s }
+.txt { display: grid; gap: 20px; justify-items: start } .txt p, .txt li { color: var(--mut); max-width: 34em } .txt h3 { color: var(--ink); margin-bottom: 2px }
+.shot img { border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 24px 54px -18px var(--lift) }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: start } .in.tall { grid-template-columns: .62fr 1.38fr } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start } .mid { width: min(100%, 460px); margin: auto }
+
+/* windows that tile */
+.desk { position: relative; aspect-ratio: 16 / 10; background: var(--desk); border: 8px solid var(--desk); border-radius: 14px; overflow: hidden }
+.w { position: absolute; padding: 4px; transition: left .5s, top .5s, width .5s, height .5s; transition-timing-function: cubic-bezier(.4, 0, .2, 1) }
+.w::before { content: ""; position: absolute; inset: 4px; background: var(--sheet); border-radius: 8px; box-shadow: 0 6px 18px -6px var(--lift) }
+.w b, .w i { position: relative; display: block; margin: 12px 16px 0 } .w b { font-size: 14px; padding-left: 18px }
+.w b::before { content: ""; position: absolute; left: 0; top: 6px; width: 10px; height: 10px; background: var(--wc); clip-path: polygon(0 0, 60% 0, 100% 40%, 100% 100%, 0 100%) }
+.w i { height: 8px; border-radius: 3px; background: var(--line) } .w i:last-child { width: 52% }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px }
+.keys button { min-height: 58px; padding: 0 4px; border: 0; border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--line); font: 600 15px/1.3 Inter; cursor: pointer }
+.keys button:hover { background: var(--sheet2) } .keys small { display: block; font-weight: 500; font-size: 13px; color: var(--mut) }
+.keys [aria-pressed=true] { background: #0A6F6B; color: #fff; box-shadow: none } .keys [aria-pressed=true] small { color: #D5F5F2 }
+
+/* the real panel: pictures of the app, with buttons over its own controls */
+.try { background: #6A2FD6; --k: #3F1590; --fold: 34px; color: #fff; display: grid; grid-template-columns: 1fr 372px; gap: 36px; padding: 88px 40px 0 48px; overflow: clip }
+.try p { color: #EFE6FF; font-size: 19px; max-width: 24em } .try h2 { font-size: 46px } .try .txt { align-content: center; padding-bottom: 48px } .try h3 { color: #fff } .try :focus-visible { outline-color: #0B5FE8; outline-offset: 0 }
+.now { border-left: 3px solid #BD97FA; padding-left: 18px; min-height: 112px } .now p { font-size: 17px }
+.panel { container-type: inline-size; position: relative; aspect-ratio: 900 / 1066; margin-top: auto; overflow: hidden; border-radius: 14px 14px 0 0; background: var(--app); box-shadow: 0 30px 60px -10px rgba(20, 4, 60, .6) }
+.panel button { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 8px; transition: background .15s } .panel button:hover { background: rgba(60, 130, 255, .16) }
+.panel .tab { top: 2.9cqw; height: 8.8cqw } .panel .stat { top: 54.6cqw; height: 10cqw; width: 11.6cqw }
+
+.facts { margin-bottom: 22px } .facts li { padding: 15px 0; border-top: 1px solid rgba(10, 42, 107, .2); color: var(--m); font-size: 16px; line-height: 1.45 } .facts b { display: block; color: var(--t) }
+.calm h2 { max-width: none } .calm .peek { height: 250px } .calm .peek img { margin-top: -5% }
+.num b { font: 770 72px/1 "Inter Tight"; letter-spacing: -.045em; color: var(--accent) } .num span { color: var(--mut); margin-top: 8px }
+.sc, .extra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px 28px; margin-top: 30px } .sc li { display: grid; gap: 12px; justify-items: start; align-content: start; color: var(--mut); font-size: 16px } .sc kbd { font-size: 17px; padding: 9px 11px }
+.extra li { font-size: 16px; line-height: 1.45; color: var(--mut) } .extra b { display: block; color: var(--ink); font-size: 18px; margin-bottom: 4px }
+.pad { padding: 44px 48px } .pad h2 { font-size: 38px } .pad > h2 + p { margin-top: 8px }
+details { margin-top: 28px } summary { min-height: 44px; display: inline-flex; align-items: center; font-weight: 640; color: var(--accent); cursor: pointer; list-style: none } summary::-webkit-details-marker { display: none } details[open] summary { color: var(--mut) }
+.all { columns: 2; column-gap: 48px } .all li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); break-inside: avoid; font-size: 16px; color: var(--mut) } .all kbd { font-size: 14px }
+
+.get { display: grid; grid-template-columns: .7fr 1.3fr; gap: 56px; align-items: center } .get h2 { font-size: 52px } .get .fold { width: 150px }
+.inst { min-width: 0; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); overflow: hidden } .inst [role=tablist] { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); overflow-x: auto }
+.inst [role=tab] { min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--mut); font: 600 15.5px Inter; border-radius: 7px; cursor: pointer; white-space: nowrap } .inst [role=tab]:hover { color: var(--ink) }
+.inst [aria-selected=true] { background: var(--sheet2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line) } .inst [role=tab]:focus-visible { outline-offset: -3px }
+.inst [role=tabpanel] { padding: 26px; min-height: 306px } .inst p, .inst li { color: var(--mut) } .inst ol { padding-left: 22px; display: grid; gap: 12px; margin-bottom: 26px } .inst li::marker { color: var(--accent); font-weight: 700 } .inst p + .cmd { margin-top: 14px } .cmd + p { margin-top: 18px }
+.cmd { display: flex; align-items: start; gap: 10px; background: #0C1836; color: #EAF2FF; border-radius: 9px; padding: 14px 8px 14px 18px }
+.cmd pre { flex: 1; min-width: 0; font: 500 14px/1.7 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; align-self: center } .cmd button { min-width: 78px; min-height: 44px; border: 0; border-radius: 6px; background: #26375F; color: #fff; font: 600 14px Inter; cursor: pointer } .cmd button:hover { background: #324777 }
+
+@media (max-width: 1160px) {
+  .try { grid-template-columns: 1fr 330px; padding-left: 36px; padding-right: 28px; gap: 28px } .try h2 { font-size: 38px }
+  .job { padding-left: 24px; padding-right: 24px } .in { padding: 40px; gap: 40px }
+}
+@media (max-width: 980px) {
+  .quilt { grid-template-columns: 1fr 1fr } .bird { display: none } .sc, .extra { grid-template-columns: 1fr 1fr }
+  .in, .in.tall, .get { grid-template-columns: minmax(0, 1fr) } .calm { grid-column: 1 / -1 } .calm .peek { width: min(100%, 440px) }
+  .nav a:not(.btn, .logo) { display: none } .num:has(+ .full) { grid-column: 1 / -1 }
+}
+@media (max-width: 660px) {
+  .quilt, .nav, .foot, .note { width: calc(100% - 28px) } .quilt { grid-template-columns: minmax(0, 1fr); --gap: 10px } .two { grid-column: auto } .nav { height: 70px }
+  .hello { padding: 84px 24px 28px; min-height: 0; --fold: 38px; gap: 22px } .hello p { font-size: 18px } .hello .btn { flex: 1; justify-content: center; white-space: nowrap; padding: 0 16px }
+  .peek { height: 280px } .two .peek { height: 224px } .job h2 { font-size: 27px }
+  .try { grid-template-columns: minmax(0, 1fr); padding: 40px 20px 0; gap: 26px } .pair { grid-template-columns: minmax(0, 1fr) } .try .txt { padding: 0 4px } .try h2 { font-size: 36px } .now { min-height: 90px }
+  .in { padding: 28px 20px; gap: 28px } .three { grid-template-columns: 1fr } .three figure:nth-child(n+2) { display: none } .pad { padding: 32px 20px } .pad h2 { font-size: 31px } .get h2 { font-size: 40px } .get .fold { width: 110px }
+  .keys { grid-template-columns: 1fr 1fr } .extra { grid-template-columns: 1fr; gap: 20px } .sc { gap: 22px 16px } .all { columns: 1 } .num { padding: 22px 24px } .num b { font-size: 58px }
+  .inst [role=tabpanel] { padding: 20px 16px } .inst [role=tab] { padding: 0 12px } .foot { flex-direction: column; align-items: flex-start } .foot ul { justify-content: flex-start; margin-left: -11px }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important } }
+</style>
+<noscript><style>.drawer { grid-template-rows: 1fr; visibility: visible } .in > * { opacity: 1 } .inst [hidden] { display: block !important } .theme, .more { display: none !important }</style></noscript>
+</head>
+<body id="top">
+
+<nav class="nav" aria-label="Main">
+  <a class="logo" href="#top"><svg viewBox="5 2 60 60" aria-hidden="true"><path d="M7 7 37 25 21 38Z"/><path opacity=".62" d="M40 26 50 18 47 42 24 39.5Z"/><path d="M53.5 16.5 63 23.5 52 27.5Z"/><path opacity=".85" d="M22 43 46 45.5 9 57Z"/></svg>Perch</a>
+  <div>
+    <a href="#features">Features</a><a href="#shortcuts">Shortcuts</a><a href="#privacy">Privacy</a>
+    <button class="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16A8 8 0 0 0 10 2Z"/><circle cx="10" cy="10" r="7.2"/></svg></button>
+    <a class="btn small" href="#install">Install</a>
+  </div>
+</nav>
+
+<main class="quilt">
+  <header class="tile two hello folded">
+    <h1>Your Mac, neatly folded.</h1>
+    <p>Clipboard history, window tiling, a better Alt-Tab, monitor controls and live stats. One small app in your menu bar.</p>
+    <div class="cta"><a class="btn white" href="https://github.com/ishanmalu/Perch/releases/latest/download/Perch.dmg">Download for Mac</a><a class="btn deep" href="https://buymeacoffee.com/ishanmalu">Buy me a coffee</a></div>
+    <ul><li>macOS 14 or later</li><li>Apple silicon and Intel</li><li>Free</li></ul>
+  </header>
+  <div class="tile bird"><svg class="fold" data-fig="bird" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg></div>
+
+  <article class="tile two job red folded" id="features">
+    <svg class="fold" data-fig="stack" data-pal="red" viewBox="0 0 64 64" aria-hidden="true"></svg>
+    <h2><button type="button" aria-expanded="false" aria-controls="d-clip">Find anything you copied</button></h2>
+    <p>Press <kbd>⌘⇧V</kbd> and type. Perch searches text, links and the words inside copied images. <span class="more" aria-hidden="true">Open</span></p>
+    <figure class="peek"><img class="lt" loading="lazy" src="shots/clipboard-light.webp" width="1360" height="816" alt="Perch's clipboard window: a searchable list with a preview of the selected clip"><img class="dk" loading="lazy" src="shots/clipboard-dark.webp" width="1360" height="816" alt="Perch's clipboard window: a searchable list with a preview of the selected clip"></figure>
+  </article>
+  <section class="drawer" id="d-clip"><div><div class="in">
+    <ul class="txt">
+      <li><h3>Paste it your way</h3><kbd>↩</kbd> keeps the formatting. <kbd>⇧↩</kbd> pastes plain text.</li>
+      <li><h3>Paste several in turn</h3>Pick a few and press <kbd>⌥↩</kbd>. Each <kbd>⌘V</kbd> pastes the next one.</li>
+      <li><h3>Private by default</h3>Password managers are skipped, and so is anything that looks like a key. Keeping keys is a choice you make.</li>
+      <li><h3>As much history as you like</h3>Choose how many clips to keep and for how long. Pinned clips stay.</li>
+    </ul>
+    <figure class="shot mid"><img class="lt" loading="lazy" src="shots/settings-clipboard-light.webp" width="820" height="735" alt="Clipboard settings: how many clips to keep, for how long, and text in images"><img class="dk" loading="lazy" src="shots/settings-clipboard-dark.webp" width="820" height="735" alt="Clipboard settings: how many clips to keep, for how long, and text in images"></figure>
+  </div></div></section>
+
+  <article class="tile job teal folded">
+    <svg class="fold" data-fig="windows" data-pal="teal" viewBox="0 0 64 64" aria-hidden="true"></svg>
+    <h2><button type="button" aria-expanded="false" aria-controls="d-win">Put windows where you want them</button></h2>
+    <p>With a shortcut, a click, or by dragging to an edge. <span class="more" aria-hidden="true">Open</span></p>
+    <figure class="peek" style="--y:.133"><img class="lt" loading="lazy" src="shots/panel-screen-light.webp" width="760" height="803" alt="The Screen tab: a grid of window layouts"><img class="dk" loading="lazy" src="shots/panel-screen-dark.webp" width="760" height="803" alt="The Screen tab: a grid of window layouts"></figure>
+  </article>
+  <section class="drawer" id="d-win"><div><div class="in">
+    <ul class="txt">
+      <li><h3>Halves, thirds, corners or full</h3>Press the same shortcut again and the width changes. Try it here.</li>
+      <li><h3>Alt-Tab for windows</h3>Tap <kbd>⌥Tab</kbd> to jump back. Hold it to see every window, type to filter, or press W to close one.</li>
+      <li><h3>Your desk, in one click</h3>Save which apps are open and where their windows sit. Bring them back yourself, or when you dock.</li>
+    </ul>
+    <div class="mini">
+      <div class="desk" aria-hidden="true"><div class="w" style="--wc:#F7A311"><b>Notes</b><i></i><i></i><i></i></div><div class="w" style="--wc:#2E86FF"><b>Safari</b><i></i><i></i></div><div class="w" style="--wc:#F5536B"><b>Mail</b><i></i><i></i></div></div>
+      <div class="keys" role="group" aria-label="Window layouts"><button type="button" data-l="halves">Halves<small>⌃⌥←</small></button><button type="button" data-l="main">Big left<small>⌃⌥← again</small></button><button type="button" data-l="thirds">Thirds<small>⌃⌥D</small></button><button type="button" data-l="corners">Corners<small>⌃⌥U</small></button></div>
+    </div>
+  </div></div></section>
+
+  <article class="tile job violet folded">
+    <svg class="fold" data-fig="pinwheel" data-pal="violet" viewBox="0 0 64 64" aria-hidden="true"></svg>
+    <h2><button type="button" aria-expanded="false" aria-controls="d-stats">Know what your Mac is doing</button></h2>
+    <p>Eight kinds of stats. Choose which ones you see. <span class="more" aria-hidden="true">Open</span></p>
+    <figure class="peek" style="--y:.133"><img class="lt" loading="lazy" src="shots/stat-cpu-light.webp" width="760" height="803" alt="The System tab: processor load, temperature and the busiest apps"><img class="dk" loading="lazy" src="shots/stat-cpu-dark.webp" width="760" height="803" alt="The System tab: processor load, temperature and the busiest apps"></figure>
+  </article>
+  <section class="drawer" id="d-stats"><div><div class="in tall">
+    <ul class="txt">
+      <li><h3>See what uses the most</h3>End a runaway app without opening Activity Monitor.</li>
+      <li><h3>Keep one figure in the menu bar</h3>Put the processor or memory next to the clock.</li>
+      <li><h3>Fans and temperatures</h3>How fast each fan turns and how warm the Mac is. Perch only reads them.</li>
+    </ul>
+    <div class="three">
+      <figure class="shot"><img class="lt" loading="lazy" src="shots/stat-memory-light.webp" width="760" height="803" alt="Memory use, by app"><img class="dk" loading="lazy" src="shots/stat-memory-dark.webp" width="760" height="803" alt="Memory use, by app"></figure>
+      <figure class="shot"><img class="lt" loading="lazy" src="shots/stat-network-light.webp" width="760" height="803" alt="Network: Wi-Fi speed, traffic and speed test"><img class="dk" loading="lazy" src="shots/stat-network-dark.webp" width="760" height="803" alt="Network: Wi-Fi speed, traffic and speed test"></figure>
+      <figure class="shot"><img class="lt" loading="lazy" src="shots/stat-fans-light.webp" width="760" height="877" alt="Fan speeds and temperatures"><img class="dk" loading="lazy" src="shots/stat-fans-dark.webp" width="760" height="877" alt="Fan speeds and temperatures"></figure>
+    </div>
+  </div></div></section>
+
+  <article class="tile job blue folded">
+    <svg class="fold" data-fig="display" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg>
+    <h2><button type="button" aria-expanded="false" aria-controls="d-disp">Every monitor, under control</button></h2>
+    <p>Brightness, volume, input and resolution for each screen. <span class="more" aria-hidden="true">Open</span></p>
+    <figure class="peek"><img class="lt" loading="lazy" src="shots/settings-displays-light.webp" width="820" height="800" alt="Display settings: presets, resolution and refresh rate"><img class="dk" loading="lazy" src="shots/settings-displays-dark.webp" width="820" height="800" alt="Display settings: presets, resolution and refresh rate"></figure>
+  </article>
+  <section class="drawer" id="d-disp"><div><div class="in">
+    <ul class="txt">
+      <li><h3>External screens too</h3>Change their brightness, contrast, volume and input without reaching for their buttons.</li>
+      <li><h3>Every resolution they support</h3>If a new one goes wrong, it changes back by itself after 15 seconds.</li>
+      <li><h3>Save your setup</h3>A preset returns when you plug in the same screens.</li>
+    </ul>
+    <figure class="shot mid"><img class="lt" loading="lazy" src="shots/settings-displays-light.webp" width="820" height="800" alt="Display settings: presets, resolution, refresh rate and extra brightness"><img class="dk" loading="lazy" src="shots/settings-displays-dark.webp" width="820" height="800" alt="Display settings: presets, resolution, refresh rate and extra brightness"></figure>
+  </div></div></section>
+
+  <article class="tile job amber folded">
+    <svg class="fold" data-fig="plane" data-pal="amber" viewBox="0 0 64 64" aria-hidden="true"></svg>
+    <h2><button type="button" aria-expanded="false" aria-controls="d-tools">Small tools, one click away</button></h2>
+    <p>Record a GIF, mark up a screenshot, or clean up. <span class="more" aria-hidden="true">Open</span></p>
+    <figure class="peek" style="--y:.133"><img class="lt" loading="lazy" src="shots/panel-tools-light.webp" width="760" height="1003" alt="The Tools tab: ten tools and three switches"><img class="dk" loading="lazy" src="shots/panel-tools-dark.webp" width="760" height="1003" alt="The Tools tab: ten tools and three switches"></figure>
+  </article>
+  <section class="drawer" id="d-tools"><div><div class="in">
+    <ul class="txt">
+      <li><h3>Wipe your Mac safely</h3>A black screen, a locked keyboard or a frozen trackpad while you clean.</li>
+      <li><h3>Get space back</h3>Clear fifteen kinds of cache, plus your own folders. Everything goes to the Trash.</li>
+      <li><h3>Remove an app completely</h3>Along with the files that it left behind.</li>
+    </ul>
+    <div class="pair"><figure class="shot"><img class="lt" loading="lazy" src="shots/settings-disk-light.webp" width="620" height="850" alt="Disk clean: a list of caches, each with a check box"><img class="dk" loading="lazy" src="shots/settings-disk-dark.webp" width="620" height="850" alt="Disk clean: a list of caches, each with a check box"></figure><figure class="shot"><img class="lt" loading="lazy" src="shots/settings-uninstall-light.webp" width="820" height="476" alt="Uninstall an app: drop an app here"><img class="dk" loading="lazy" src="shots/settings-uninstall-dark.webp" width="820" height="476" alt="Uninstall an app: drop an app here"></figure></div>
+  </div></div></section>
+
+  <section class="tile two try folded" id="panel">
+    <div class="txt">
+      <h2>This is Perch.<br>Try it.</h2>
+      <p>The real panel, in pictures. Press its three tabs and the colored icons.</p>
+      <div class="now" aria-live="polite"><h3></h3><p></p></div>
+    </div>
+    <div class="panel" role="group" aria-label="The Perch panel"><img src="shots/stat-cpu-light.webp" width="760" height="803" loading="lazy" alt="The Perch panel"></div>
+  </section>
+
+  <section class="tile job blue calm" id="privacy">
+    <svg class="fold" data-fig="envelope" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg>
+    <h2>Your copies stay on your Mac</h2>
+    <p>No account and no tracking.</p>
+    <ul class="facts">
+      <li><b>Two things go online</b>Update checks and the speed test.</li>
+      <li><b>Your typing is never recorded</b>Snippets, if you turn them on, hold the last 48 characters in memory.</li>
+      <li><b>The history is not encrypted</b>Only your account can read it, and so can an app that you run. <a href="https://github.com/ishanmalu/Perch/blob/main/SECURITY.md">Read the details</a></li>
+    </ul>
+    <figure class="peek"><img class="lt" loading="lazy" src="shots/settings-keys-light.webp" width="820" height="725" alt="Settings: copied keys are not kept, and password apps are ignored"><img class="dk" loading="lazy" src="shots/settings-keys-dark.webp" width="820" height="725" alt="Settings: copied keys are not kept, and password apps are ignored"></figure>
+  </section>
+
+  <div class="tile num"><b>5 MB</b><span>to download</span></div>
+  <div class="tile num"><b>0.4%</b><span>of one core in the background*</span></div>
+  <div class="tile num"><b>0</b><span>outside code libraries</span></div>
+
+  <section class="tile full pad" id="shortcuts">
+    <h2>Shortcuts worth knowing</h2>
+    <p>You can change every one of them in Settings.</p>
+    <ul class="sc">
+      <li><kbd>⌃⌥Space</kbd>Open Perch</li><li><kbd>⌘⇧V</kbd>Clipboard history</li><li><kbd>⌥Tab</kbd>Switch windows</li><li><kbd>⌃⌥←</kbd>Left half, then ⅓ and ⅔</li>
+      <li><kbd>⌃⌥↩</kbd>Fill the screen</li><li><kbd>⌃⌥⇧4</kbd>Screenshot and recording</li><li><kbd>⌃⌥N</kbd>Night mode</li><li><kbd>⌃⌥M</kbd>Mute all sound</li>
+    </ul>
+    <details><summary>Show the rest</summary>
+      <ul class="all">
+        <li>Search windows by title<kbd>⌃⌥`</kbd></li><li>Right half<kbd>⌃⌥→</kbd></li><li>Top or bottom half<span><kbd>⌃⌥↑</kbd> <kbd>↓</kbd></span></li><li>Corners<span><kbd>⌃⌥U</kbd> <kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd></span></li>
+        <li>Left, center or right third<span><kbd>⌃⌥D</kbd> <kbd>F</kbd> <kbd>G</kbd></span></li><li>Center, same size<kbd>⌃⌥C</kbd></li><li>Back to the first size<kbd>⌃⌥⌫</kbd></li><li>Previous or next screen<span><kbd>⌃⌥⇧←</kbd> <kbd>→</kbd></span></li>
+        <li>Brightness, every screen<span><kbd>⌃⌥=</kbd> <kbd>-</kbd></span></li><li>Start or stop the focus timer<kbd>⌃⌥⇧P</kbd></li><li>Clean the screen<kbd>⌃⌥⇧S</kbd></li><li>Clean the keyboard<kbd>⌃⌥⇧L</kbd></li><li>Clean the trackpad<kbd>⌃⌥⇧T</kbd></li><li>Hide menu bar icons, macOS 26 and earlier<kbd>⌃⌥⇧B</kbd></li>
+      </ul>
+    </details>
+  </section>
+
+  <section class="tile full pad">
+    <h2>And a few more folds</h2>
+    <ul class="extra">
+      <li><b>Screenshots</b>Copy a region, read its text, pick a color, or pin it on top.</li><li><b>Snippets</b>Type <code>;date</code> and it becomes today’s date. Off until you want it.</li><li><b>Night mode</b>Warmer colors by hand or on a schedule.</li><li><b>Focus timer</b>A countdown beside your next meeting.</li>
+      <li><b>Keep awake</b>For a set time, while an app is open, or with the lid closed.</li><li><b>Battery</b>Health and cycles, and a charge limit on Macs that allow one.</li><li><b>Sound</b>Switch speakers and microphones, and see which app makes noise.</li><li><b>Light or dark</b>Pick one, or match your Mac.</li>
+    </ul>
+  </section>
+
+  <section class="tile full pad get" id="install">
+    <div class="txt">
+      <svg class="fold" data-fig="bird" data-pal="blue" viewBox="0 0 64 64" aria-hidden="true"></svg>
+      <h2>Get Perch</h2>
+      <p>Free, and ready in about a minute. One person makes Perch, so if something breaks, please <a href="https://github.com/ishanmalu/Perch/issues">say so</a>.</p>
+    </div>
+    <div class="inst">
+      <div role="tablist" aria-label="Ways to install"><button type="button" role="tab" id="t1" aria-controls="p1" aria-selected="true">Download</button><button type="button" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">One command</button><button type="button" role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">Homebrew</button></div>
+      <div role="tabpanel" id="p1" aria-labelledby="t1">
+        <ol><li>Open the disk image and drag Perch to Applications.</li><li>Open Perch. The bird lands in your menu bar.</li><li>Press <kbd>⌃⌥Space</kbd>. It works even if a notch hides the bird.</li><li>Perch asks for permission when you use something that needs it.</li></ol>
+        <a class="btn" href="https://github.com/ishanmalu/Perch/releases/latest/download/Perch.dmg">Download for Mac</a>
+      </div>
+      <div role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+        <p>Downloads the newest version, checks it, installs it and opens it.</p>
+        <div class="cmd"><pre>curl -fsSL https://perch.ishanmalu.dev/install.sh | bash</pre><button type="button">Copy</button></div>
+        <p>Rather read it first?</p>
+        <div class="cmd"><pre>curl -fsSL https://perch.ishanmalu.dev/install.sh -o install.sh
+less install.sh &amp;&amp; bash install.sh</pre><button type="button">Copy</button></div>
+      </div>
+      <div role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+        <p>Homebrew asks you to trust any tap that isn’t its own.</p>
+        <div class="cmd"><pre>brew tap ishanmalu/tap
+brew trust ishanmalu/tap
+brew install --cask perch
+open -a Perch</pre><button type="button">Copy</button></div>
+        <p>Update later with <code>brew upgrade --cask perch</code>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<p class="note">*Measured on one MacBook Pro with Perch 1.10.2, with clipboard history on and the panel closed.</p>
+
+<footer class="foot">
+  <a class="logo" href="#top"><svg viewBox="5 2 60 60" aria-hidden="true"><path d="M7 7 37 25 21 38Z"/><path opacity=".62" d="M40 26 50 18 47 42 24 39.5Z"/><path d="M53.5 16.5 63 23.5 52 27.5Z"/><path opacity=".85" d="M22 43 46 45.5 9 57Z"/></svg>Perch</a>
+  <ul><li><a href="https://github.com/ishanmalu/Perch/releases">Releases</a></li><li><a href="https://github.com/ishanmalu/Perch/issues">Report a problem</a></li><li><a href="https://github.com/ishanmalu/Perch/blob/main/LICENSE">License</a></li><li><a href="https://buymeacoffee.com/ishanmalu">Buy me a coffee</a></li><li><a href="https://www.linkedin.com/in/ishanmalu/">By Ishan Malu</a></li></ul>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement, $ = (s, e = document) => [...e.querySelectorAll(s)];
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches, sysDark = matchMedia("(prefers-color-scheme: dark)");
+  const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : sysDark.matches);
+
+  /* One sheet of paper: every figure is eight triangles, on a 64 grid. */
+  const FIG = {
+    bird: [[7,7,37,25,29,31.5],[7,7,29,31.5,21,38],[40,26,50,18,47,42],[40,26,47,42,24,39.5],[53.5,16.5,63,23.5,52.75,22],[52.75,22,63,23.5,52,27.5],[22,43,46,45.5,27.5,51.25],[22,43,27.5,51.25,9,57]],
+    windows: [[5,10,59,10,59,17],[5,10,59,17,5,17],[5,20,31,20,31,54],[5,20,31,54,5,54],[34,20,59,20,59,35.5],[34,20,59,35.5,34,35.5],[34,38.5,59,38.5,59,54],[34,38.5,59,54,34,54]],
+    stack: [[5,45,32,33,59,45],[5,45,59,45,32,57],[5,32,32,20,59,32],[5,32,59,32,32,44],[5,19,32,7,59,19],[5,19,59,19,32,31],[32,7,45.5,13,33,15],[59,19,45.5,25,46,17]],
+    pinwheel: [[32,32,32,5,53,5],[32,32,53,5,45,21],[32,32,59,32,59,53],[32,32,59,53,43,45],[32,32,32,59,11,59],[32,32,11,59,19,43],[32,32,5,32,5,11],[32,32,5,11,21,19]],
+    display: [[5,9,59,9,32,26.5],[59,9,59,44,32,26.5],[59,44,5,44,32,26.5],[5,44,5,9,32,26.5],[27,46,37,46,39,53],[27,46,39,53,25,53],[17,55,47,55,47,58],[17,55,47,58,17,58]],
+    plane: [[4,28,60,8,13.5,32],[13.5,32,60,8,23,36],[23,36,60,8,24.5,45],[24.5,45,60,8,26,54],[31,41,60,8,38.5,47.5],[38.5,47.5,60,8,46,54],[26,54,31,41,35,45],[26,54,35,45,30,50]],
+    envelope: [[5,13,5,51,28,32],[59,13,59,51,36,32],[5,51,32,51,32,29],[59,51,32,51,32,29],[5,13,32,13,32,37],[59,13,32,13,32,37],[27,33,37,33,32,39],[27,33,32,28,37,33]],
+  };
+  /* which of the five shades each triangle takes */
+  const SHADE = { bird: "21342121", windows: "00213243", stack: "10213244", pinwheel: "20312031", display: "32121021", plane: "32002110", envelope: "11213244" };
+  const PAL = {
+    blue: ["0A2F7A","0B5FE8","2E86FF","6FB1FF","A9CFFF"], teal: ["045E5C","0A8C87","19B7AF","63D6CE","A6EBE4"], violet: ["4B1D95","7C3AED","9D66F5","BD97FA","DBC4FF"],
+    amber: ["9A4B00","DB7A06","F7A311","FBC155","FDDF9E"], red: ["8E1230","DC2646","F5536B","FA8C9C","FDC4CC"],
+  };
+  const shade = (pal, fig, i) => [0, 2, 4].map((n) => parseInt(PAL[pal][SHADE[fig][i]].slice(n, n + 2), 16));
+  $("svg.fold").forEach((el) => {
+    const { fig, pal } = el.dataset;
+    FIG[fig].forEach((pts, i) => {
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "polygon"), c = "#" + PAL[pal][SHADE[fig][i]];
+      for (const [k, v] of Object.entries({ points: pts.join(" "), fill: c, stroke: c, "stroke-width": ".35", "stroke-linejoin": "round" })) p.setAttribute(k, v);
+      el.append(p);
+    });
+  });
+
+  /* what is below the first screen fades in once */
+  if (!still) {
+    const seen = new IntersectionObserver((es) => es.forEach(({ isIntersecting, target: el }) => {
+      if (!isIntersecting) return;
+      seen.unobserve(el);
+      el.classList.remove("wait");
+      el.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 600, easing: "cubic-bezier(.22,.8,.3,1)" });
+    }), { threshold: 0.08 });
+    $(".quilt > .tile").forEach((el) => {
+      if (el.getBoundingClientRect().top < innerHeight) return;
+      el.classList.add("wait");
+      seen.observe(el);
+    });
+  }
+
+  /* a feature opens in place */
+  const doors = $(".job button[aria-controls]"), drawer = (b) => document.getElementById(b.getAttribute("aria-controls"));
+  const set = (b, on) => {
+    const tile = b.closest(".tile");
+    b.setAttribute("aria-expanded", on);
+    tile.classList.toggle("open", on);
+    tile.querySelector(".more").textContent = on ? "Close" : "Open";
+    drawer(b).classList.toggle("open", on);
+  };
+  /* While drawers change height, the pressed tile glides from where it is to where the open feature fits. */
+  let glide = 0;
+  const stop = () => cancelAnimationFrame(glide);
+  ["wheel", "touchstart", "keydown"].forEach((e) => addEventListener(e, stop, { passive: true }));
+  const follow = (tile, by) => {
+    stop();
+    const from = tile.getBoundingClientRect().top, t0 = performance.now(), ms = still ? 0 : 520;
+    const step = (now) => {
+      const t = ms ? Math.min(1, Math.max(0, (now - t0) / ms)) : 1, k = t * t * (3 - 2 * t);
+      scrollBy({ top: tile.getBoundingClientRect().top - (from - by * k), behavior: "instant" });
+      if (t < 1) glide = requestAnimationFrame(step);
+    };
+    step(t0);
+  };
+  doors.forEach((b) => b.addEventListener("click", () => {
+    const on = b.getAttribute("aria-expanded") !== "true", tile = b.closest(".tile"), r = tile.getBoundingClientRect();
+    const top = r.bottom + parseFloat(getComputedStyle(tile).marginBottom), end = top + drawer(b).querySelector(".in").offsetHeight;
+    doors.forEach((x) => set(x, x === b && on));
+    follow(tile, on ? Math.max(0, Math.min(end - innerHeight + 20, top - 90)) : 0);
+  }));
+
+  /* windows that tile */
+  const LAY = {
+    loose: [[6,10,46,58],[36,26,44,56],[52,8,42,48]], halves: [[0,0,50,100],[50,0,50,100],[50,0,50,100]], main: [[0,0,60,100],[60,0,40,50],[60,50,40,50]],
+    thirds: [[0,0,33.33,100],[33.33,0,33.34,100],[66.67,0,33.33,100]], corners: [[0,0,50,50],[50,0,50,50],[0,50,100,50]],
+  };
+  const wins = $(".w"), lays = $("[data-l]");
+  const arrange = (k) => {
+    LAY[k].forEach((r, i) => ["left", "top", "width", "height"].forEach((p, j) => wins[i].style.setProperty(p, r[j] + "%")));
+    lays.forEach((x) => x.setAttribute("aria-pressed", x.dataset.l === k));
+  };
+  lays.forEach((x) => x.addEventListener("click", () => arrange(x.dataset.l)));
+  arrange("loose");
+  new IntersectionObserver((e, o) => {
+    if (!e[0].isIntersecting) return;
+    o.disconnect();
+    setTimeout(() => lays.some((x) => x.getAttribute("aria-pressed") === "true") || arrange("main"), still ? 0 : 700);
+  }, { threshold: 0.4 }).observe(document.querySelector(".mini"));
+
+  /* the real panel */
+  const VIEW = {
+    "stat-cpu": ["Processor", "The load now, and the apps that use the most. One click shows each core."],
+    "stat-gpu": ["Graphics", "How busy the graphics chip is, and how warm."],
+    "stat-memory": ["Memory", "What is in use, and which apps hold it."],
+    "stat-disk": ["Disk", "Free space, and what is read and written now."],
+    "stat-battery": ["Battery", "Charge, health, cycles and temperature."],
+    "stat-network": ["Network", "Your Wi-Fi link, traffic, and a speed test when you ask."],
+    "stat-sound": ["Sound", "The volume, the speaker, and which apps are playing."],
+    "stat-fans": ["Fans", "Each fan’s speed, beside the temperatures."],
+    "panel-screen": ["Screen", "Window layouts, brightness, resolution and night mode."],
+    "panel-tools": ["Tools", "A focus timer, ten tools, and the switches you use most."],
+  };
+  const panel = document.querySelector(".panel"), pic = panel.querySelector("img"), say = document.querySelector(".now");
+  let at = "stat-cpu", lastStat = at;
+  const show = async (v) => {
+    at = v;
+    const stat = v.startsWith("stat-"), src = `shots/${v}-${isDark() ? "dark" : "light"}.webp`, next = new Image();
+    if (stat) lastStat = v;
+    [say.firstChild.textContent, say.lastChild.textContent] = VIEW[v];
+    stats.forEach((b) => { b.hidden = !stat; b.setAttribute("aria-pressed", b.view === v); });
+    tabs.forEach((b, i) => b.setAttribute("aria-pressed", [stat, v === "panel-screen", v === "panel-tools"][i]));
+    next.src = src;
+    await next.decode().catch(() => {});
+    if (at !== v) return;
+    pic.src = src; pic.height = next.naturalHeight || 803;
+    pic.alt = `The Perch panel, showing ${VIEW[v][0]}`;
+  };
+  const spot = (cls, left, name, go, wide) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = cls; b.style.left = left + "cqw"; if (wide) b.style.width = wide + "cqw"; b.title = name; b.setAttribute("aria-label", name);
+    b.addEventListener("click", () => show(go()));
+    panel.append(b);
+    return b;
+  };
+  const tabs = [spot("tab", 15, "System", () => lastStat, 25), spot("tab", 40, "Screen", () => "panel-screen", 24.2), spot("tab", 64.2, "Tools", () => "panel-tools", 20.8)];
+  const stats = Object.keys(VIEW).filter((v) => v.startsWith("stat-")).map((v, i) => Object.assign(spot("stat", 3.33 + i * 11.67, VIEW[v][0], () => v), { view: v }));
+  show(at);
+
+  document.querySelector(".theme").addEventListener("click", () => {
+    root.dataset.theme = isDark() ? "light" : "dark";
+    try { localStorage.setItem("perch-theme", root.dataset.theme); } catch (e) {}
+    show(at);
+  });
+  sysDark.addEventListener("change", () => show(at));
+
+  /* install */
+  const ways = $(".inst [role=tab]"), pick = (n) => ways.forEach((x, i) => {
+    x.setAttribute("aria-selected", i === n); x.tabIndex = i === n ? 0 : -1;
+    document.getElementById(x.getAttribute("aria-controls")).hidden = i !== n;
+  });
+  ways.forEach((x, i) => {
+    x.addEventListener("click", () => pick(i));
+    x.addEventListener("keydown", (e) => {
+      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (d) { const n = (i + d + ways.length) % ways.length; pick(n); ways[n].focus(); }
+    });
+  });
+  $(".cmd button").forEach((b) => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Copied"; } catch (e) { b.textContent = "Press ⌘C"; getSelection().selectAllChildren(b.previousElementSibling); }
+    setTimeout(() => (b.textContent = "Copy"), 1600);
+  }));
+})();
+</script>
+</body>
+</html>
