@@ -412,25 +412,32 @@ open -a Perch</pre><button type="button">Copy</button></div>
     tile.querySelector(".more").textContent = on ? "Close" : "Open";
     drawer(b).classList.toggle("open", on);
   };
-  /* While drawers change height, the pressed tile glides from where it is to where the open feature fits. */
-  let glide = 0;
-  const stop = () => cancelAnimationFrame(glide);
-  ["wheel", "touchstart", "keydown"].forEach((e) => addEventListener(e, stop, { passive: true }));
-  const follow = (tile, by) => {
-    stop();
-    const from = tile.getBoundingClientRect().top, t0 = performance.now(), ms = still ? 0 : 520;
+  /* While drawers change height, the page scrolls by the same amount, so the pressed tile stays put, and glides to where the
+     open feature fits. Scrolling or a key ends the glide only: the height change still must not move the page. */
+  let frame = 0, held = false;
+  ["wheel", "touchstart", "keydown"].forEach((e) => addEventListener(e, () => (held = true), { passive: true }));
+  const place = (tile) => tile.getBoundingClientRect().top + scrollY;
+  const follow = (tile, was, by) => {
+    cancelAnimationFrame(frame);
+    held = false;
+    const t0 = performance.now(), ms = still ? 0 : 560;
+    let done = 0, owed = 0;
     const step = (now) => {
-      const t = ms ? Math.min(1, Math.max(0, (now - t0) / ms)) : 1, k = t * t * (3 - 2 * t);
-      scrollBy({ top: tile.getBoundingClientRect().top - (from - by * k), behavior: "instant" });
-      if (t < 1) glide = requestAnimationFrame(step);
+      const t = ms ? Math.min(1, Math.max(0, (now - t0) / ms)) : 1, k = t * t * (3 - 2 * t), at = place(tile), y = scrollY;
+      owed += at - was + (held ? 0 : by * (k - done));
+      was = at; done = k;
+      scrollBy({ top: owed, behavior: "instant" });
+      owed -= scrollY - y;
+      if (Math.abs(owed) > 1) owed = 0; /* the end of the page */
+      if (t < 1) frame = requestAnimationFrame(step);
     };
     step(t0);
   };
   doors.forEach((b) => b.addEventListener("click", () => {
-    const on = b.getAttribute("aria-expanded") !== "true", tile = b.closest(".tile"), r = tile.getBoundingClientRect();
+    const on = b.getAttribute("aria-expanded") !== "true", tile = b.closest(".tile"), r = tile.getBoundingClientRect(), was = place(tile);
     const top = r.bottom + parseFloat(getComputedStyle(tile).marginBottom), end = top + drawer(b).querySelector(".in").offsetHeight;
     doors.forEach((x) => set(x, x === b && on));
-    follow(tile, on ? Math.max(0, Math.min(end - innerHeight + 20, top - 90)) : 0);
+    follow(tile, was, on ? Math.max(0, Math.min(end - innerHeight + 20, top - 90)) : 0);
   }));
 
   /* windows that tile */

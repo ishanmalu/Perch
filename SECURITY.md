@@ -99,7 +99,8 @@ to 1.10.2 were signed with the project's own certificate and not notarized.
 
 ```bash
 shasum -a 256 Perch-1.0.0.dmg          # compare against SHA256SUMS.txt
-codesign -dv --verbose=4 /Applications/Perch.app
+codesign --verify --deep --strict --verbose=2 /Applications/Perch.app
+spctl -a -t exec -vv /Applications/Perch.app
 /Applications/Perch.app/Contents/MacOS/Perch --selftest
 ```
 
